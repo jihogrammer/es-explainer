@@ -3,15 +3,15 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Elasticsearch Explain Visualizer</title>
+    <title>ES Explainer</title>
     <link rel="stylesheet" href="styles.css">
   </head>
   <body>
     <main class="app">
       <header class="app__header">
         <div>
-          <h1>Elasticsearch Explain Visualizer</h1>
-          <p>Paste a search explain response to inspect scoring nodes as a table and chart.</p>
+          <h1>ES Explainer</h1>
+          <p>Paste an Elasticsearch search response with explain data to inspect hits, scoring nodes, and score charts.</p>
         </div>
         <div class="share">
           <button id="copy-link" type="button">Copy Share Link</button>
@@ -22,15 +22,20 @@
       <section class="input-panel" aria-labelledby="input-title">
         <div class="panel-heading">
           <div>
-            <h2 id="input-title">Explain JSON</h2>
+            <h2 id="input-title">Search Response JSON</h2>
             <p id="input-status">Waiting for input</p>
           </div>
-          <button id="load-sample" type="button">Sample</button>
+          <label class="sample-picker">
+            <span>Sample</span>
+            <select id="sample-select" aria-label="Load sample response">
+              <option value="">Choose sample...</option>
+            </select>
+          </label>
         </div>
         <textarea
           id="explain-input"
           spellcheck="false"
-          placeholder='Paste JSON such as {"value":1.2,"description":"...","details":[...]}'
+          placeholder='Paste a full search response with hits.hits[*]._explanation, or a bare explain object.'
           aria-describedby="input-status error-message"
         ></textarea>
         <div id="error-message" class="message" role="status" aria-live="polite"></div>
@@ -52,6 +57,64 @@
       </section>
 
       <section class="results" aria-label="Visualizations">
+        <div class="results__left">
+          <article class="panel overview-panel">
+            <div class="panel-heading">
+              <div>
+                <h2>Hit Overview</h2>
+                <p id="overview-caption">Parsed hits from the response</p>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table class="hit-table">
+                <thead>
+                  <tr>
+                    <th>_index</th>
+                    <th>_id</th>
+                    <th>_score</th>
+                    <th>Root score</th>
+                    <th>Nodes</th>
+                    <th>Max depth</th>
+                    <th>Root description</th>
+                  </tr>
+                </thead>
+                <tbody id="hit-table">
+                  <tr>
+                    <td colspan="7" class="empty-cell">Valid search response data will render here.</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </article>
+
+          <article class="panel table-panel">
+            <div class="panel-heading">
+              <div>
+                <h2>Node Table</h2>
+                <p id="node-caption">Select an explained hit to inspect its tree</p>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Path</th>
+                    <th>Depth</th>
+                    <th>Score</th>
+                    <th>Description</th>
+                    <th>Children</th>
+                  </tr>
+                </thead>
+                <tbody id="node-table">
+                  <tr>
+                    <td colspan="5" class="empty-cell">Valid explain data will render here.</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </article>
+        </div>
+
         <article class="panel chart-panel">
           <div class="panel-heading">
             <div>
@@ -69,36 +132,10 @@
             <div id="chart-empty" class="empty-state">Valid explain data will render here.</div>
           </div>
         </article>
-
-        <article class="panel table-panel">
-          <div class="panel-heading">
-            <div>
-              <h2>Node Table</h2>
-              <p>Preorder traversal of the explain tree</p>
-            </div>
-          </div>
-          <div class="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>Path</th>
-                  <th>Depth</th>
-                  <th>Score</th>
-                  <th>Description</th>
-                  <th>Children</th>
-                </tr>
-              </thead>
-              <tbody id="node-table">
-                <tr>
-                  <td colspan="5" class="empty-cell">Valid explain data will render here.</td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        </article>
       </section>
     </main>
 
+    <script src="src/examples.js"></script>
     <script src="app.js"></script>
   </body>
 </html>

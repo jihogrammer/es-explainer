@@ -2,7 +2,10 @@
   const input = document.getElementById('explain-input');
   const errorMessage = document.getElementById('error-message');
   const inputStatus = document.getElementById('input-status');
+  const hitTable = document.getElementById('hit-table');
+  const overviewCaption = document.getElementById('overview-caption');
   const nodeTable = document.getElementById('node-table');
+  const nodeCaption = document.getElementById('node-caption');
   const chart = document.getElementById('score-chart');
   const chartMode = document.getElementById('chart-mode');
   const chartCaption = document.getElementById('chart-caption');
@@ -12,32 +15,11 @@
   const maxDepth = document.getElementById('max-depth');
   const shareUrl = document.getElementById('share-url');
   const copyLink = document.getElementById('copy-link');
-  const loadSample = document.getElementById('load-sample');
-
-  const sampleExplain = {
-    value: 1.7842555,
-    description: 'sum of:',
-    details: [
-      {
-        value: 1.2039728,
-        description: 'weight(title:search in 12) [PerFieldSimilarity], result of:',
-        details: [
-          { value: 2.1, description: 'idf, computed as log(1 + (N - n + 0.5) / (n + 0.5))' },
-          { value: 0.57332, description: 'tf, computed as freq / (freq + k1 * (1 - b + b * dl / avgdl))' },
-        ],
-      },
-      {
-        value: 0.5802827,
-        description: 'weight(body:explain in 12) [PerFieldSimilarity], result of:',
-        details: [
-          { value: 0.94, description: 'boost' },
-          { value: 0.617322, description: 'fieldNorm(doc=12)' },
-        ],
-      },
-    ],
-  };
+  const sampleSelect = document.getElementById('sample-select');
 
   let currentRows = [];
+  let currentPayload = null;
+  let selectedHitIndex = -1;
   let debounceId = 0;
 
   function isObject(value) {
@@ -89,31 +71,108 @@
     return { node, rows };
   }
 
-  function validatePayload(raw) {
-    if (!isObject(raw)) {
-      throw new Error('Malformed explain payload: expected a JSON object at the root.');
-    }
-
-    const hasExplainShape =
+  function hasExplainShape(raw) {
+    return isObject(raw) && (
       'value' in raw ||
       'score' in raw ||
       'description' in raw ||
       Array.isArray(raw.details) ||
-      isObject(raw.explanation);
-
-    if (!hasExplainShape) {
-      throw new Error('Malformed explain payload: expected fields like value, score, description, details, or explanation.');
-    }
+      isObject(raw.explanation)
+    );
   }
 
   function normalizeExplain(raw) {
-    validatePayload(raw);
+    if (!hasExplainShape(raw)) {
+      throw new Error('Expected an explain object with fields like value, score, description, details, or explanation.');
+    }
+
     const result = normalizeNode(raw, [], 0, 0);
     return {
       score: result.node.score,
+      description: result.node.description,
       tree: result.node,
       rows: result.rows,
+      maxDepth: result.rows.reduce((largest, row) => Math.max(largest, row.depth), 0),
     };
+  }
+
+  function metricSummary(explanation) {
+    if (!explanation) return null;
+    const normalized = normalizeExplain(explanation);
+    return {
+      explanation,
+      normalized,
+      rootScore: normalized.score,
+      nodeCount: normalized.rows.length,
+      maxDepth: normalized.maxDepth,
+      rootDescription: normalized.description || '',
+    };
+  }
+
+  function normalizeHit(hit, index) {
+    const source = isObject(hit) ? hit : {};
+    let metrics = null;
+    let error = '';
+
+    if (source._explanation !== undefined) {
+      try {
+        metrics = metricSummary(source._explanation);
+      } catch (err) {
+        error = err.message;
+      }
+    }
+
+    return {
+      index,
+      indexName: source._index === undefined ? '-' : String(source._index),
+      id: source._id === undefined ? String(index + 1) : String(source._id),
+      score: typeof source._score === 'number' ? source._score : null,
+      hasExplanation: !!metrics,
+      error,
+      ...metrics,
+    };
+  }
+
+  function normalizePayload(raw) {
+    if (!isObject(raw)) {
+      throw new Error('Expected a JSON object at the root.');
+    }
+
+    if (isObject(raw.hits) && Array.isArray(raw.hits.hits)) {
+      const hits = raw.hits.hits.map(normalizeHit);
+      const firstExplainedIndex = hits.findIndex((hit) => hit.hasExplanation);
+      return {
+        kind: 'search-response',
+        hits,
+        selectedIndex: firstExplainedIndex,
+      };
+    }
+
+    if (hasExplainShape(raw)) {
+      const normalized = normalizeExplain(raw);
+      return {
+        kind: 'bare-explain',
+        hits: [
+          {
+            index: 0,
+            indexName: '(bare explain)',
+            id: 'root',
+            score: null,
+            hasExplanation: true,
+            error: '',
+            explanation: raw,
+            normalized,
+            rootScore: normalized.score,
+            nodeCount: normalized.rows.length,
+            maxDepth: normalized.maxDepth,
+            rootDescription: normalized.description || '',
+          },
+        ],
+        selectedIndex: 0,
+      };
+    }
+
+    throw new Error('Expected a search response with hits.hits or a bare explain object.');
   }
 
   function numberLabel(value) {
@@ -128,10 +187,9 @@
   }
 
   function renderSummary(result) {
-    const depth = result.rows.reduce((largest, row) => Math.max(largest, row.depth), 0);
     rootScore.textContent = numberLabel(result.score);
     nodeCount.textContent = String(result.rows.length);
-    maxDepth.textContent = String(depth);
+    maxDepth.textContent = String(result.maxDepth);
   }
 
   function clearSummary() {
@@ -140,11 +198,55 @@
     maxDepth.textContent = '0';
   }
 
+  function renderHitOverview(payload) {
+    hitTable.innerHTML = '';
+
+    if (!payload || !payload.hits.length) {
+      overviewCaption.textContent = 'No hits were found in the response';
+      hitTable.innerHTML = '<tr><td colspan="7" class="empty-cell">No hits were found in the response.</td></tr>';
+      return;
+    }
+
+    overviewCaption.textContent = `${payload.hits.length} hit${payload.hits.length === 1 ? '' : 's'} parsed from the response`;
+    const fragment = document.createDocumentFragment();
+
+    payload.hits.forEach((hit) => {
+      const tr = document.createElement('tr');
+      tr.className = hit.index === selectedHitIndex ? 'is-selected' : '';
+      tr.tabIndex = 0;
+      tr.dataset.hitIndex = String(hit.index);
+      tr.setAttribute('aria-selected', hit.index === selectedHitIndex ? 'true' : 'false');
+      if (!hit.hasExplanation) tr.classList.add('is-muted');
+
+      tr.innerHTML = `
+        <td></td>
+        <td></td>
+        <td></td>
+        <td></td>
+        <td></td>
+        <td></td>
+        <td class="description"></td>
+      `;
+      tr.children[0].textContent = hit.indexName;
+      tr.children[1].textContent = hit.id;
+      tr.children[2].textContent = numberLabel(hit.score);
+      tr.children[3].textContent = hit.hasExplanation ? numberLabel(hit.rootScore) : '-';
+      tr.children[4].textContent = hit.hasExplanation ? String(hit.nodeCount) : '-';
+      tr.children[5].textContent = hit.hasExplanation ? String(hit.maxDepth) : '-';
+      tr.children[6].textContent = hit.hasExplanation
+        ? hit.rootDescription || '(no description)'
+        : hit.error || 'No _explanation on this hit';
+      fragment.appendChild(tr);
+    });
+
+    hitTable.appendChild(fragment);
+  }
+
   function renderTable(rows) {
     nodeTable.innerHTML = '';
 
     if (!rows.length) {
-      nodeTable.innerHTML = '<tr><td colspan="5" class="empty-cell">Valid explain data will render here.</td></tr>';
+      nodeTable.innerHTML = '<tr><td colspan="5" class="empty-cell">Select a hit with _explanation to render node details.</td></tr>';
       return;
     }
 
@@ -250,9 +352,43 @@
     });
   }
 
+  function renderSelectedHit() {
+    const hit = currentPayload && selectedHitIndex >= 0
+      ? currentPayload.hits[selectedHitIndex]
+      : null;
+
+    if (!hit || !hit.hasExplanation) {
+      currentRows = [];
+      clearSummary();
+      nodeCaption.textContent = hit ? 'Selected hit does not include _explanation' : 'Select an explained hit to inspect its tree';
+      renderTable([]);
+      renderChart([]);
+      renderHitOverview(currentPayload);
+      return;
+    }
+
+    currentRows = hit.normalized.rows;
+    nodeCaption.textContent = `Preorder traversal for ${hit.indexName} / ${hit.id}`;
+    renderSummary(hit.normalized);
+    renderTable(currentRows);
+    renderChart(currentRows);
+    renderHitOverview(currentPayload);
+  }
+
+  function selectHit(index) {
+    if (!currentPayload || !currentPayload.hits[index]) return;
+    selectedHitIndex = index;
+    renderSelectedHit();
+  }
+
   function clearVisuals() {
     currentRows = [];
+    currentPayload = null;
+    selectedHitIndex = -1;
+    overviewCaption.textContent = 'Parsed hits from the response';
+    nodeCaption.textContent = 'Select an explained hit to inspect its tree';
     clearSummary();
+    renderHitOverview(null);
     renderTable([]);
     renderChart([]);
   }
@@ -315,13 +451,13 @@
 
     try {
       const raw = JSON.parse(text);
-      const result = normalizeExplain(raw);
-      currentRows = result.rows;
-      inputStatus.textContent = 'Parsed explain response';
-      setMessage(`Rendered ${result.rows.length} scoring node${result.rows.length === 1 ? '' : 's'}.`, 'ok');
-      renderSummary(result);
-      renderTable(result.rows);
-      renderChart(result.rows);
+      const payload = normalizePayload(raw);
+      currentPayload = payload;
+      selectedHitIndex = payload.selectedIndex;
+      inputStatus.textContent = payload.kind === 'search-response' ? 'Parsed search response' : 'Parsed bare explain object';
+      const explainedCount = payload.hits.filter((hit) => hit.hasExplanation).length;
+      setMessage(`Rendered ${payload.hits.length} hit${payload.hits.length === 1 ? '' : 's'} with ${explainedCount} explanation${explainedCount === 1 ? '' : 's'}.`, 'ok');
+      renderSelectedHit();
     } catch (error) {
       inputStatus.textContent = 'Input needs attention';
       const prefix = error instanceof SyntaxError ? 'Invalid JSON' : 'Malformed payload';
@@ -355,6 +491,23 @@
     }
   }
 
+  function populateSamples() {
+    const examples = Array.isArray(window.ES_EXPLAINER_EXAMPLES)
+      ? window.ES_EXPLAINER_EXAMPLES
+      : [];
+
+    examples.forEach((example) => {
+      const option = document.createElement('option');
+      option.value = example.id;
+      option.textContent = example.label;
+      sampleSelect.appendChild(option);
+    });
+
+    if (!examples.length) {
+      sampleSelect.disabled = true;
+    }
+  }
+
   input.addEventListener('input', scheduleParse);
   chartMode.addEventListener('change', () => {
     renderChart(currentRows);
@@ -362,6 +515,19 @@
   });
   window.addEventListener('resize', () => renderChart(currentRows));
   window.addEventListener('hashchange', restoreState);
+
+  hitTable.addEventListener('click', (event) => {
+    const row = event.target.closest('tr[data-hit-index]');
+    if (row) selectHit(Number(row.dataset.hitIndex));
+  });
+
+  hitTable.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter' && event.key !== ' ') return;
+    const row = event.target.closest('tr[data-hit-index]');
+    if (!row) return;
+    event.preventDefault();
+    selectHit(Number(row.dataset.hitIndex));
+  });
 
   copyLink.addEventListener('click', async () => {
     updateShareUrl();
@@ -377,11 +543,18 @@
     }
   });
 
-  loadSample.addEventListener('click', () => {
-    input.value = JSON.stringify(sampleExplain, null, 2);
-    parseAndRender();
+  sampleSelect.addEventListener('change', () => {
+    const examples = Array.isArray(window.ES_EXPLAINER_EXAMPLES)
+      ? window.ES_EXPLAINER_EXAMPLES
+      : [];
+    const selected = examples.find((example) => example.id === sampleSelect.value);
+    if (!selected) return;
+
+    input.value = JSON.stringify(selected.payload, null, 2);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
     input.focus();
   });
 
+  populateSamples();
   restoreState();
 })();

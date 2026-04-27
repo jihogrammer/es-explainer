@@ -1,0 +1,144 @@
+(function () {
+  const baseExplain = {
+    value: 1.5053161,
+    description: 'sum of:',
+    details: [
+      {
+        value: 0.5053161,
+        description: 'weight(title:elasticsearch in 1234) [PerFieldSimilarity], result of:',
+        details: [
+          {
+            value: 0.5053161,
+            description: 'score(doc=1234,freq=1.0 = termFreq=1.0), product of:',
+            details: [
+              {
+                value: 0.30685282,
+                description: 'idf, computed as log(1 + (N - n + 0.5) / (n + 0.5)) from:',
+                details: [],
+              },
+              {
+                value: 1.6467699,
+                description: 'tfNorm, computed as (tf * (k1 + 1)) / (tf + k1 * (1 - b + b * dl / avgdl)) from:',
+                details: [],
+              },
+            ],
+          },
+        ],
+      },
+      {
+        value: 1,
+        description: 'match on field title, product of:',
+        details: [
+          { value: 1, description: 'constant score', details: [] },
+          { value: 1, description: 'field boost', details: [] },
+        ],
+      },
+    ],
+  };
+
+  const phraseExplain = {
+    value: 2.2386155,
+    description: 'sum of:',
+    details: [
+      {
+        value: 1.642298,
+        description: 'weight(body:"search explain" in 42) [PerFieldSimilarity], result of:',
+        details: [
+          { value: 2.3025851, description: 'idf, sum of phrase term statistics', details: [] },
+          { value: 0.713228, description: 'tfNorm, phrase frequency adjusted by field length', details: [] },
+        ],
+      },
+      {
+        value: 0.5963175,
+        description: 'function score, product of:',
+        details: [
+          { value: 0.75, description: 'freshness decay for published_at', details: [] },
+          { value: 0.79509, description: 'popularity field value factor', details: [] },
+        ],
+      },
+    ],
+  };
+
+  const missingExplain = {
+    value: 0.2876821,
+    description: 'max of:',
+    details: [
+      {
+        value: 0.2876821,
+        description: 'weight(tags:observability in 77) [PerFieldSimilarity], result of:',
+        details: [
+          { value: 0.2876821, description: 'idf, single rare tag match', details: [] },
+        ],
+      },
+    ],
+  };
+
+  window.ES_EXPLAINER_EXAMPLES = [
+    {
+      id: 'search-basics',
+      label: 'Search basics',
+      description: 'Two explained hits from a query over title and body fields.',
+      payload: {
+        took: 7,
+        timed_out: false,
+        _shards: { total: 1, successful: 1, skipped: 0, failed: 0 },
+        hits: {
+          total: { value: 2, relation: 'eq' },
+          max_score: 1.5053161,
+          hits: [
+            {
+              _index: 'articles',
+              _id: '1234',
+              _score: 1.5053161,
+              _source: { title: 'Elasticsearch explain API basics' },
+              _explanation: baseExplain,
+            },
+            {
+              _index: 'articles',
+              _id: '5678',
+              _score: 0.2876821,
+              _source: { title: 'Observability query notes' },
+              _explanation: missingExplain,
+            },
+          ],
+        },
+      },
+    },
+    {
+      id: 'phrase-function-score',
+      label: 'Phrase and function score',
+      description: 'A phrase match boosted by freshness and popularity scoring.',
+      payload: {
+        took: 11,
+        timed_out: false,
+        _shards: { total: 2, successful: 2, skipped: 0, failed: 0 },
+        hits: {
+          total: { value: 3, relation: 'eq' },
+          max_score: 2.2386155,
+          hits: [
+            {
+              _index: 'docs',
+              _id: '42',
+              _score: 2.2386155,
+              _source: { title: 'Understanding search explain output' },
+              _explanation: phraseExplain,
+            },
+            {
+              _index: 'docs',
+              _id: '43',
+              _score: 1.5053161,
+              _source: { title: 'Elasticsearch explain API basics' },
+              _explanation: baseExplain,
+            },
+            {
+              _index: 'docs',
+              _id: '44',
+              _score: 0.91,
+              _source: { title: 'Stored without explain details' },
+            },
+          ],
+        },
+      },
+    },
+  ];
+})();

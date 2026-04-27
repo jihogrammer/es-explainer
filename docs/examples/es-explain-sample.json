@@ -1,0 +1,44 @@
+{
+  "value": 1.5053161,
+  "description": "sum of:",
+  "details": [
+    {
+      "value": 0.5053161,
+      "description": "weight(title:elasticsearch in 1234) [PerFieldSimilarity], result of:",
+      "details": [
+        {
+          "value": 0.5053161,
+          "description": "score(doc=1234,freq=1.0 = termFreq=1.0), product of:",
+          "details": [
+            {
+              "value": 0.30685282,
+              "description": "idf, computed as log(1 + (N - n + 0.5) / (n + 0.5)) from:",
+              "details": []
+            },
+            {
+              "value": 1.6467699,
+              "description": "tfNorm, computed as (tf * (k1 + 1)) / (tf + k1 * (1 - b + b * dl / avgdl)) from:",
+              "details": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "value": 1.0,
+      "description": "match on field title, product of:",
+      "details": [
+        {
+          "value": 1.0,
+          "description": "constant score",
+          "details": []
+        },
+        {
+          "value": 1.0,
+          "description": "field boost",
+          "details": []
+        }
+      ]
+    }
+  ]
+}

@@ -22,8 +22,8 @@ Use this template when creating issues for agent work.
 - [ ] Criterion 3
 
 ## Input Data
-- Paste the ES search explain response sample here.
-- Include the exact payload shape if it matters for parsing.
+- Use the canonical ES explain response sample in [`docs/examples/es-explain-sample.json`](examples/es-explain-sample.json).
+- Include a different exact payload shape only if it matters for parsing.
 
 ## Implementation Notes
 - Mention constraints, browser assumptions, and static-file requirements.

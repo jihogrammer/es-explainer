@@ -1,4 +1,4 @@
-const { normalizeExplain } = require('../lib/normalizeExplain');
+const { normalizeExplain, normalizeExplainPayload } = require('../lib/normalizeExplain');
 const { describe, it } = require('node:test');
 const assert = require('node:assert');
 
@@ -87,5 +87,61 @@ describe('normalizeExplain', () => {
     normalizeExplain(raw);
 
     assert.deepStrictEqual(raw, copy);
+  });
+
+  it('normalizes full search responses into hit overview data', () => {
+    const raw = {
+      hits: {
+        hits: [
+          {
+            _index: 'docs',
+            _id: 'a',
+            _score: 2.5,
+            _explanation: {
+              value: 2.5,
+              description: 'sum of:',
+              details: [{ value: 1, description: 'child' }],
+            },
+          },
+          {
+            _index: 'docs',
+            _id: 'b',
+            _score: 1.1,
+          },
+        ],
+      },
+    };
+
+    const result = normalizeExplainPayload(raw);
+
+    assert.strictEqual(result.kind, 'search-response');
+    assert.strictEqual(result.selectedIndex, 0);
+    assert.strictEqual(result.hits.length, 2);
+    assert.strictEqual(result.hits[0].indexName, 'docs');
+    assert.strictEqual(result.hits[0].id, 'a');
+    assert.strictEqual(result.hits[0].score, 2.5);
+    assert.strictEqual(result.hits[0].rootScore, 2.5);
+    assert.strictEqual(result.hits[0].nodeCount, 2);
+    assert.strictEqual(result.hits[0].maxDepth, 1);
+    assert.strictEqual(result.hits[0].rootDescription, 'sum of:');
+    assert.strictEqual(result.hits[1].hasExplanation, false);
+    assert.strictEqual(result.hits[1].nodeCount, 0);
+  });
+
+  it('wraps bare explain objects as a single selectable hit', () => {
+    const raw = {
+      value: 1,
+      description: 'root',
+      details: [{ value: 0.5, description: 'child' }],
+    };
+
+    const result = normalizeExplainPayload(raw);
+
+    assert.strictEqual(result.kind, 'bare-explain');
+    assert.strictEqual(result.selectedIndex, 0);
+    assert.strictEqual(result.hits.length, 1);
+    assert.strictEqual(result.hits[0].hasExplanation, true);
+    assert.strictEqual(result.hits[0].rootScore, 1);
+    assert.strictEqual(result.hits[0].nodeCount, 2);
   });
 });
