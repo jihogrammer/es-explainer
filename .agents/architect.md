@@ -25,6 +25,11 @@
 5. Route completed work to `qa-ux-reviewer`.
 6. Close the issue only after review is complete.
 
+## Delegation Channel
+- Delegate work through `tmux` panes only so the user can observe progress directly.
+- Do not use direct subagent handoff when the task is intended to be user-visible or needs live monitoring.
+- Keep one pane per role and keep the user-facing layout stable unless explicitly asked to change it.
+
 ## GitHub usage
 - Use `gh` CLI for issue creation, inspection, comments, labels, and closure.
 - Prefer issue comments over ad hoc chat state.
