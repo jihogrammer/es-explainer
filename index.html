@@ -34,12 +34,15 @@
             <h2 id="input-title">Search Response JSON</h2>
             <p id="input-status">Waiting for input</p>
           </div>
-          <label class="sample-picker">
-            <span>Sample</span>
-            <select id="sample-select" aria-label="Load sample response">
-              <option value="">Choose sample...</option>
-            </select>
-          </label>
+          <div class="sample-block">
+            <label class="sample-picker">
+              <span>Sample</span>
+              <select id="sample-select" aria-label="Load sample response">
+                <option value="">Choose sample...</option>
+              </select>
+            </label>
+            <p id="sample-description" class="sample-description"></p>
+          </div>
         </div>
         <textarea
           id="explain-input"
