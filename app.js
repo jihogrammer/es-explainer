@@ -15,11 +15,20 @@
   const nodeCount = document.getElementById('node-count');
   const maxDepth = document.getElementById('max-depth');
   const shareUrl = document.getElementById('share-url');
+  const shareStatus = document.getElementById('share-status');
   const copyLink = document.getElementById('copy-link');
+  const copyJson = document.getElementById('copy-json');
+  const downloadJson = document.getElementById('download-json');
+  const includeSource = document.getElementById('include-source');
   const sampleSelect = document.getElementById('sample-select');
+
+  // Browsers accept far longer URLs, but messengers, mail clients and QR codes
+  // do not. Past this length the link is refused and JSON handoff is offered.
+  const MAX_SHARE_URL = 8000;
 
   const normalizer = window.EsExplain || {};
   const normalizeExplainPayload = normalizer.normalizeExplainPayload;
+  const buildShareText = normalizer.buildShareText;
 
   let currentRows = [];
   let currentPayload = null;
@@ -281,10 +290,42 @@
     return new TextDecoder().decode(bytes);
   }
 
+  function minifiedInput() {
+    const raw = input.value.trim();
+    if (!raw) return '';
+    try {
+      return JSON.stringify(JSON.parse(raw));
+    } catch (error) {
+      return raw;
+    }
+  }
+
+  function shareText() {
+    const raw = input.value.trim();
+    if (!raw) return '';
+    try {
+      return buildShareText(JSON.parse(raw), { includeSource: includeSource.checked });
+    } catch (error) {
+      return raw;
+    }
+  }
+
+  function setShareStatus(text, warning) {
+    shareStatus.textContent = text;
+    shareStatus.classList.toggle('is-warning', !!warning);
+  }
+
+  function setCopyLinkState(enabled) {
+    copyLink.disabled = !enabled;
+    copyLink.textContent = enabled ? 'Copy Share Link' : 'Link too long';
+  }
+
   function encodeState() {
     const state = {
-      text: input.value,
+      v: 2,
+      text: shareText(),
       mode: chartMode.value,
+      source: includeSource.checked,
     };
     return toBase64Url(JSON.stringify(state));
   }
@@ -296,13 +337,41 @@
 
   function updateShareUrl() {
     const url = new URL(window.location.href);
-    if (input.value.trim()) {
-      url.hash = `state=${encodeState()}`;
-    } else {
+    const text = shareText();
+
+    if (!text) {
       url.hash = '';
+      shareUrl.value = '';
+      setShareStatus('');
+      setCopyLinkState(true);
+      history.replaceState(null, '', url.href);
+      return;
     }
-    shareUrl.value = url.href;
-    history.replaceState(null, '', url.href);
+
+    const candidate = new URL(window.location.href);
+    candidate.hash = `state=${encodeState()}`;
+    const length = candidate.href.length;
+
+    if (length > MAX_SHARE_URL) {
+      url.hash = '';
+      shareUrl.value = '';
+      setCopyLinkState(false);
+      setShareStatus(
+        `This response makes a ${length.toLocaleString()}-character link; links are limited to ${MAX_SHARE_URL.toLocaleString()}. Use Copy JSON or Download JSON to hand it over instead.`,
+        true
+      );
+      history.replaceState(null, '', url.href);
+      return;
+    }
+
+    setCopyLinkState(true);
+    shareUrl.value = candidate.href;
+    setShareStatus(
+      includeSource.checked
+        ? `Link: ${length.toLocaleString()} characters, document _source included`
+        : `Link: ${length.toLocaleString()} characters, document _source left out`
+    );
+    history.replaceState(null, '', candidate.href);
   }
 
   function parseAndRender() {
@@ -350,6 +419,7 @@
       if (['score', 'depth', 'children'].includes(state.mode)) {
         chartMode.value = state.mode;
       }
+      includeSource.checked = state.source === true;
       parseAndRender();
     } catch (error) {
       inputStatus.textContent = 'Share link could not be restored';
@@ -410,16 +480,49 @@
 
   copyLink.addEventListener('click', async () => {
     updateShareUrl();
+    if (copyLink.disabled) return;
     shareUrl.select();
     try {
       await navigator.clipboard.writeText(shareUrl.value);
       copyLink.textContent = 'Copied';
       window.setTimeout(() => {
-        copyLink.textContent = 'Copy Share Link';
+        copyLink.textContent = copyLink.disabled ? 'Link too long' : 'Copy Share Link';
       }, 1200);
     } catch (error) {
       document.execCommand('copy');
     }
+  });
+
+  includeSource.addEventListener('change', updateShareUrl);
+
+  copyJson.addEventListener('click', async () => {
+    const text = minifiedInput();
+    if (!text) return;
+    try {
+      await navigator.clipboard.writeText(text);
+      copyJson.textContent = 'Copied';
+      window.setTimeout(() => {
+        copyJson.textContent = 'Copy JSON';
+      }, 1200);
+    } catch (error) {
+      input.focus();
+      input.select();
+      document.execCommand('copy');
+    }
+  });
+
+  downloadJson.addEventListener('click', () => {
+    const text = minifiedInput();
+    if (!text) return;
+    const blob = new Blob([text], { type: 'application/json' });
+    const href = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = href;
+    link.download = 'es-explain-response.json';
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(href);
   });
 
   sampleSelect.addEventListener('change', () => {

@@ -14,8 +14,17 @@
           <p>Paste an Elasticsearch search response with explain data to inspect hits, scoring nodes, symbolic equations, and score charts.</p>
         </div>
         <div class="share">
-          <button id="copy-link" type="button">Copy Share Link</button>
-          <input id="share-url" type="url" readonly aria-label="Shareable URL">
+          <div class="share__actions">
+            <button id="copy-link" type="button">Copy Share Link</button>
+            <button id="copy-json" type="button" class="secondary">Copy JSON</button>
+            <button id="download-json" type="button" class="secondary">Download JSON</button>
+          </div>
+          <input id="share-url" type="url" readonly aria-label="Shareable URL" placeholder="Share links appear here">
+          <p id="share-status" class="share__status" aria-live="polite"></p>
+          <label class="share__option">
+            <input id="include-source" type="checkbox">
+            <span>Include document _source in links</span>
+          </label>
         </div>
       </header>
 
