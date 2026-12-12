@@ -276,6 +276,10 @@ button:focus-visible {
   padding: 9px 10px;
   background: var(--danger-bg);
   color: var(--danger);
+  font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  font-size: 0.84rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .message.is-ok {

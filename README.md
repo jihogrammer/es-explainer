@@ -26,6 +26,14 @@ It is **not** a query runner. It never calls your cluster, holds no credentials,
 2. Paste it into **Search Response JSON**, or pick a sample from the **Sample** menu to explore first.
 3. Select a hit in **Hit Overview** to see its tree, share columns, and equations.
 
+Pastes do not need to be clean JSON. The reader accepts:
+
+- Kibana Dev Tools commands — `#` / `//` comment lines and the `GET _search` request line above the body.
+- A single hit copied out of a response — `{ "_id": ..., "_score": ..., "_explanation": ... }`.
+- A bare `_explanation` object, and trailing commas before `}` or `]`.
+
+Anything inside a JSON string (a URL's `//`, a `#` in a description) is left alone. When a paste still cannot be read, the message gives the line, the column, the offending line and a caret, plus whether the JSON simply ends too early.
+
 ## Sharing a response
 
 **Copy Share Link** puts the response in the URL hash — no server, no upload.
