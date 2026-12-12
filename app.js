@@ -21,6 +21,7 @@
   const downloadJson = document.getElementById('download-json');
   const includeSource = document.getElementById('include-source');
   const sampleSelect = document.getElementById('sample-select');
+  const sampleDescription = document.getElementById('sample-description');
 
   // Browsers accept far longer URLs, but messengers, mail clients and QR codes
   // do not. Past this length the link is refused and JSON handoff is offered.
@@ -34,6 +35,7 @@
   let currentPayload = null;
   let selectedHitIndex = -1;
   let debounceId = 0;
+  let suppressShareWrite = false;
 
   function samples() {
     return Array.isArray(window.ES_EXPLAINER_EXAMPLES) ? window.ES_EXPLAINER_EXAMPLES : [];
@@ -516,7 +518,7 @@
 
   function parseAndRender() {
     const text = input.value.trim();
-    updateShareUrl();
+    if (!suppressShareWrite) updateShareUrl();
 
     if (!text) {
       inputStatus.textContent = 'Waiting for input';
@@ -551,7 +553,7 @@
     try {
       const state = decodeState(window.location.hash);
       if (!state) {
-        updateShareUrl();
+        loadStarterSample();
         return;
       }
 
@@ -560,6 +562,9 @@
         chartMode.value = state.mode;
       }
       includeSource.checked = state.source === true;
+      const matching = findMatchingSample(input.value);
+      sampleSelect.value = matching ? matching.id : '';
+      updateSampleDescription(matching);
       parseAndRender();
     } catch (error) {
       inputStatus.textContent = 'Share link could not be restored';
@@ -595,6 +600,59 @@
       });
       sampleSelect.appendChild(optgroup);
     });
+  }
+
+  function updateSampleDescription(sample) {
+    sampleDescription.textContent = sample && sample.description ? sample.description : '';
+  }
+
+  /**
+   * Load a sample into the textarea and render it. The starter load keeps the
+   * address bar clean: a first visit should see a working example, not mint a
+   * share URL for it before the visitor has touched anything.
+   */
+  function applySample(sample, options) {
+    const isStarter = !!(options && options.starter);
+    input.value = JSON.stringify(sample.payload, null, 2);
+    sampleSelect.value = sample.id;
+    updateSampleDescription(sample);
+
+    suppressShareWrite = isStarter;
+    parseAndRender();
+    suppressShareWrite = false;
+
+    if (isStarter) {
+      inputStatus.textContent = 'Starter sample loaded';
+    }
+    input.setSelectionRange(0, 0);
+    input.scrollTop = 0;
+    if (!isStarter) input.focus();
+  }
+
+  function findMatchingSample(text) {
+    let parsed;
+    try {
+      parsed = JSON.parse(text);
+    } catch (error) {
+      return null;
+    }
+    const key = JSON.stringify(parsed);
+    return samples().find((sample) => JSON.stringify(sample.payload) === key) || null;
+  }
+
+  function loadStarterSample() {
+    if (input.value.trim()) {
+      updateShareUrl();
+      return;
+    }
+
+    const list = samples();
+    if (!list.length) {
+      updateShareUrl();
+      return;
+    }
+
+    applySample(list[0], { starter: true });
   }
 
   input.addEventListener('input', scheduleParse);
@@ -667,13 +725,11 @@
 
   sampleSelect.addEventListener('change', () => {
     const selected = samples().find((sample) => sample.id === sampleSelect.value);
-    if (!selected) return;
-
-    input.value = JSON.stringify(selected.payload, null, 2);
-    input.dispatchEvent(new Event('input', { bubbles: true }));
-    input.focus();
-    input.setSelectionRange(0, 0);
-    input.scrollTop = 0;
+    if (!selected) {
+      updateSampleDescription(null);
+      return;
+    }
+    applySample(selected);
   });
 
   if (typeof normalizeExplainPayload !== 'function') {

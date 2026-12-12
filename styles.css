@@ -89,6 +89,24 @@ select {
   font-weight: 650;
 }
 
+.sample-block {
+  display: grid;
+  gap: 6px;
+  justify-items: end;
+  min-width: 0;
+}
+
+.sample-description {
+  max-width: 420px;
+  color: var(--muted);
+  font-size: 0.8rem;
+  text-align: right;
+}
+
+.sample-description:empty {
+  display: none;
+}
+
 .app {
   width: min(1440px, 100%);
   margin: 0 auto;
@@ -531,6 +549,14 @@ td:nth-child(3) {
 
   .sample-picker {
     grid-template-columns: 1fr;
+  }
+
+  .sample-block {
+    justify-items: stretch;
+  }
+
+  .sample-description {
+    text-align: left;
   }
 
   #explain-input {
