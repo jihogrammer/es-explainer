@@ -145,3 +145,196 @@ describe('normalizeExplain', () => {
     assert.strictEqual(result.hits[0].nodeCount, 2);
   });
 });
+
+describe('symbolic equation metadata', () => {
+  function weightNode(field, term, value) {
+    return {
+      value,
+      description: `weight(${field}:${term} in 7) [PerFieldSimilarity], result of:`,
+      details: [
+        {
+          value,
+          description: 'score(doc=7,freq=1.0 = termFreq=1.0), product of:',
+          details: [
+            {
+              value,
+              description: 'idf, computed as log(1 + (N - n + 0.5) / (n + 0.5)) from:',
+              details: [],
+            },
+            { value: 1.2, description: 'tfNorm, computed as (tf * (k1 + 1)) / (tf + k1 * (1 - b + b * dl / avgdl)) from:', details: [] },
+          ],
+        },
+      ],
+    };
+  }
+
+  it('assigns stable preorder symbols to every row and the tree', () => {
+    const raw = {
+      value: 2,
+      description: 'sum of:',
+      details: [weightNode('title', 'a', 1.2), weightNode('body', 'b', 0.8)],
+    };
+
+    const first = normalizeExplain(raw);
+    const second = normalizeExplain(raw);
+
+    assert.deepStrictEqual(
+      first.rows.map((row) => row.symbol),
+      first.rows.map((row, index) => `s${index}`)
+    );
+    assert.deepStrictEqual(
+      first.rows.map((row) => row.symbol),
+      second.rows.map((row) => row.symbol)
+    );
+    assert.deepStrictEqual(
+      first.rows.map((row) => row.path),
+      ['', '0', '0.0', '0.0.0', '0.0.1', '1', '1.0', '1.0.0', '1.0.1']
+    );
+    assert.strictEqual(first.tree.symbol, 's0');
+    assert.deepStrictEqual(
+      first.equations.map((entry) => entry.symbol),
+      first.rows.map((row) => row.symbol)
+    );
+  });
+
+  it('renders sum of: as an additive expression over its children', () => {
+    const raw = {
+      value: 2,
+      description: 'sum of:',
+      details: [
+        { value: 1.2, description: 'idf part', details: [] },
+        { value: 0.8, description: 'tfNorm part', details: [] },
+      ],
+    };
+
+    const result = normalizeExplain(raw);
+
+    assert.strictEqual(result.tree.operator, 'sum');
+    assert.strictEqual(result.rootEquation, 's0 = idf + tfNorm');
+    assert.strictEqual(result.tree.expression, 'idf + tfNorm');
+  });
+
+  it('renders product of: as a multiplicative expression over its children', () => {
+    const raw = {
+      value: 1.2,
+      description: 'score(doc=7,freq=1.0 = termFreq=1.0), product of:',
+      details: [
+        { value: 0.3, description: 'idf, computed as log(1 + (N - n + 0.5) / (n + 0.5)) from:', details: [] },
+        { value: 4, description: 'tfNorm, computed as (tf * (k1 + 1)) / (tf + k1 * (1 - b + b * dl / avgdl)) from:', details: [] },
+      ],
+    };
+
+    const result = normalizeExplain(raw);
+
+    assert.strictEqual(result.tree.operator, 'product');
+    assert.strictEqual(result.tree.name, 'BM25');
+    assert.strictEqual(result.rootEquation, 's0 = idf * tfNorm');
+  });
+
+  it('builds a readable nested equation such as BM25 * boost', () => {
+    const raw = {
+      value: 2.4,
+      description: 'product of:',
+      details: [weightNode('title', 'elasticsearch', 1.2), { value: 2, description: 'boost', details: [] }],
+    };
+
+    const result = normalizeExplain(raw);
+
+    assert.strictEqual(result.rootEquation, 's0 = BM25 * boost');
+    assert.strictEqual(result.rows[1].equation, 's1 = BM25');
+  });
+
+  it('keeps max of: and min of: as function-style expressions', () => {
+    const max = normalizeExplain({
+      value: 1,
+      description: 'max of:',
+      details: [
+        { value: 0, description: 'MatchNoDocsQuery("no term")', details: [] },
+        { value: 1, description: 'boost', details: [] },
+      ],
+    });
+    const min = normalizeExplain({
+      value: 0,
+      description: 'min of:',
+      details: [
+        { value: 0, description: 'boost', details: [] },
+        { value: 1, description: 'field boost', details: [] },
+      ],
+    });
+
+    assert.strictEqual(max.rootEquation, 's0 = max(s1, boost)');
+    assert.strictEqual(min.rootEquation, 's0 = min(s1, s2)');
+  });
+
+  it('records formulas and values for leaves', () => {
+    const result = normalizeExplain({
+      value: 0.4,
+      description: 'idf, computed as log(1 + (N - n + 0.5) / (n + 0.5)) from:',
+      details: [],
+    });
+
+    assert.strictEqual(result.rows[0].formula, 'log(1 + (N - n + 0.5) / (n + 0.5))');
+    assert.strictEqual(result.rows[0].equation, 's0 = log(1 + (N - n + 0.5) / (n + 0.5))');
+
+    const plain = normalizeExplain({ value: 2, description: 'boost', details: [] });
+    assert.strictEqual(plain.rows[0].formula, null);
+    assert.strictEqual(plain.rows[0].equation, 's0 = 2');
+  });
+
+  it('falls back safely for unknown shapes without throwing', () => {
+    const raw = {
+      description: 'combined score from plugin',
+      value: 3,
+      explanation: {
+        second: { description: 'secondary signal', value: 1, explanation: { inner: { description: 'inner', value: 1 } } },
+        first: { description: 'primary signal', value: 2 },
+      },
+    };
+
+    const result = normalizeExplain(raw);
+
+    assert.strictEqual(result.rows.length, 4);
+    assert.strictEqual(result.tree.kind, 'wrap');
+    assert.match(result.rootEquation, /^s0 = /);
+    result.rows.forEach((row) => {
+      assert.match(row.symbol, /^s\d+$/);
+      assert.match(row.equation, /^s\d+ = /);
+    });
+
+    const shapeLess = normalizeExplain(null);
+    assert.strictEqual(shapeLess.rows.length, 1);
+    assert.strictEqual(shapeLess.rootEquation, 's0 = 0');
+  });
+
+  it('keeps the existing row and tree API intact', () => {
+    const raw = {
+      value: 1.5,
+      description: 'sum of:',
+      details: [{ value: 1.5, description: 'child', details: [] }],
+    };
+
+    const result = normalizeExplain(raw);
+    const row = result.rows[0];
+
+    assert.deepStrictEqual(Object.keys(row).slice(0, 13), [
+      'path',
+      'rank',
+      'depth',
+      'label',
+      'description',
+      'score',
+      'contribution',
+      'value',
+      'missing',
+      'operator',
+      'name',
+      'leaf',
+      'childCount',
+    ]);
+    assert.strictEqual(row.path, '');
+    assert.strictEqual(row.depth, 0);
+    assert.strictEqual(row.childCount, 1);
+    assert.strictEqual(result.tree.children.length, 1);
+    assert.strictEqual(result.maxDepth, 1);
+  });
+});

@@ -302,13 +302,22 @@ th {
 }
 
 td:nth-child(2),
-td:nth-child(3),
-td:nth-child(5) {
+td:nth-child(3) {
   white-space: nowrap;
 }
 
 .hit-table {
-  min-width: 980px;
+  min-width: 720px;
+}
+
+.hit-table td:nth-child(4),
+.hit-table td:nth-child(5),
+.hit-table td:nth-child(6) {
+  white-space: nowrap;
+}
+
+.node-table {
+  min-width: 700px;
 }
 
 .hit-table tbody tr[data-hit-index] {
@@ -333,6 +342,43 @@ td:nth-child(5) {
 .path {
   font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
   color: #344255;
+  white-space: nowrap;
+}
+
+.symbol {
+  display: inline-block;
+  min-width: 30px;
+  margin-right: 8px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #e6f5f2;
+  color: var(--accent-strong);
+  font-family:
+    Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI",
+    sans-serif;
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-align: center;
+}
+
+.equation {
+  max-width: 340px;
+  color: var(--accent-strong);
+  font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  font-size: 0.82rem;
+  word-break: break-word;
+}
+
+.equation-caption {
+  margin-top: 4px;
+  color: var(--accent-strong);
+  font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  font-size: 0.85rem;
+  word-break: break-word;
+}
+
+.equation-caption:empty {
+  display: none;
 }
 
 .description {
@@ -379,5 +425,18 @@ td:nth-child(5) {
 
   #explain-input {
     min-height: 128px;
+  }
+
+  th,
+  td {
+    padding: 8px 9px;
+  }
+
+  .hit-table {
+    min-width: 640px;
+  }
+
+  .node-table {
+    min-width: 620px;
   }
 }
