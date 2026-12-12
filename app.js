@@ -215,6 +215,7 @@
 
   function updateChartCaption() {
     const labels = {
+      tree: 'Explain tree: one row per node, indented by depth. Bar length = score, colour = share of parent',
       score: 'Node scores by traversal order',
       share: 'Share of the parent score by traversal order',
       depth: 'Node depth by traversal order',
@@ -235,6 +236,13 @@
 
   function renderChart(rows) {
     updateChartCaption();
+
+    if (chartMode.value === 'tree') {
+      renderTreeChart(rows);
+      return;
+    }
+
+    chart.style.height = '';
     const { width, height, ctx } = resizeCanvas();
     ctx.clearRect(0, 0, width, height);
 
@@ -287,6 +295,73 @@
         ctx.fillText(row.path || 'root', 0, 0);
         ctx.restore();
       }
+    });
+  }
+
+  function shareColor(row) {
+    if (row.sharePercent === null || row.sharePercent === undefined) return 'hsl(200 12% 72%)';
+    if (row.shareKind === 'factor') return 'hsl(200 14% 62%)';
+    const share = Math.min(1, Math.max(0, row.sharePercent / 100));
+    return `hsl(174 62% ${72 - share * 38}%)`;
+  }
+
+  function clipText(ctx, text, maxWidth) {
+    if (ctx.measureText(text).width <= maxWidth) return text;
+    let clipped = text;
+    while (clipped.length > 1 && ctx.measureText(`${clipped}\u2026`).width > maxWidth) {
+      clipped = clipped.slice(0, -1);
+    }
+    return `${clipped}\u2026`;
+  }
+
+  /**
+   * The tree view keeps the parent/child relation the flat bar chart loses:
+   * one row per node in preorder, indented by depth, bar length scaled to the
+   * largest score in the tree, colour scaled to the node's share of its parent.
+   */
+  function renderTreeChart(rows) {
+    const rowHeight = 25;
+    const desiredHeight = Math.max(340, rows.length * rowHeight + 34);
+    chart.style.height = `${desiredHeight}px`;
+    const { width, height, ctx } = resizeCanvas();
+    ctx.clearRect(0, 0, width, height);
+
+    if (!rows.length) {
+      chartEmpty.classList.remove('is-hidden');
+      return;
+    }
+
+    chartEmpty.classList.add('is-hidden');
+
+    const labelWidth = Math.max(104, Math.min(190, width * 0.3));
+    const scoreMax = Math.max(1, ...rows.map((row) => Math.abs(row.score)));
+    const valueWidth = 62;
+    const top = 8;
+
+    rows.forEach((row, index) => {
+      const y = top + index * rowHeight;
+      const indent = Math.min(row.depth, 10) * 13;
+
+      if (index % 2 === 1) {
+        ctx.fillStyle = 'rgba(23, 32, 42, 0.025)';
+        ctx.fillRect(0, y, width, rowHeight);
+      }
+
+      ctx.font = '11px "SFMono-Regular", Consolas, monospace';
+      ctx.fillStyle = '#344255';
+      const label = row.path ? `${row.symbol} ${row.path}` : `${row.symbol} root`;
+      ctx.fillText(clipText(ctx, label, labelWidth - 6), indent + 4, y + 16);
+
+      const barLeft = indent + labelWidth + 8;
+      const available = Math.max(10, width - barLeft - valueWidth - 8);
+      const barWidth = Math.max(2, (Math.abs(row.score) / scoreMax) * available);
+      ctx.fillStyle = shareColor(row);
+      ctx.fillRect(barLeft, y + 7, barWidth, 11);
+
+      ctx.fillStyle = '#5d6978';
+      ctx.textAlign = 'right';
+      ctx.fillText(numberLabel(row.score), Math.min(width - 4, barLeft + available + valueWidth), y + 16);
+      ctx.textAlign = 'left';
     });
   }
 
@@ -481,7 +556,7 @@
       }
 
       input.value = typeof state.text === 'string' ? state.text : '';
-      if (['score', 'share', 'depth', 'children'].includes(state.mode)) {
+      if (['tree', 'score', 'share', 'depth', 'children'].includes(state.mode)) {
         chartMode.value = state.mode;
       }
       includeSource.checked = state.source === true;
