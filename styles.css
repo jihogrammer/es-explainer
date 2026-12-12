@@ -289,6 +289,8 @@ button:focus-visible {
 .chart-wrap {
   position: relative;
   min-height: 340px;
+  max-height: 620px;
+  overflow: auto;
   padding: 14px;
   background: var(--surface-muted);
 }
@@ -300,6 +302,10 @@ canvas {
   border: 1px solid var(--line);
   border-radius: 8px;
   background: var(--surface);
+}
+
+.chart-panel .empty-state {
+  min-height: 312px;
 }
 
 .empty-state {
