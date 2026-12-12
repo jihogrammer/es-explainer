@@ -73,11 +73,13 @@
     ],
   };
 
+  const advanced = 'Advanced / Test Fixtures';
+
   const curatedSamples = [
     {
       id: 'search-basics',
-      label: 'Search basics',
-      group: 'Curated samples',
+      label: 'BM25 · search basics (title and body)',
+      group: advanced,
       description: 'Two explained hits from a query over title and body fields.',
       payload: {
         took: 7,
@@ -107,8 +109,8 @@
     },
     {
       id: 'phrase-function-score',
-      label: 'Phrase and function score',
-      group: 'Curated samples',
+      label: 'phrase · boosted by function score',
+      group: advanced,
       description: 'A phrase match boosted by freshness and popularity scoring.',
       payload: {
         took: 11,
@@ -147,8 +149,12 @@
   const fixtures = Array.isArray(window.ES_EXPLAINER_FIXTURES)
     ? window.ES_EXPLAINER_FIXTURES
     : [];
+  const scenarios = Array.isArray(window.ES_EXPLAINER_SCENARIOS)
+    ? window.ES_EXPLAINER_SCENARIOS
+    : [];
 
-  // Curated samples stay first; fixtures keep their own file order so the
-  // picker groups read in a stable order.
-  window.ES_EXPLAINER_EXAMPLES = curatedSamples.concat(fixtures);
+  // Quick scenarios come first so the picker opens on the examples a reader
+  // can use immediately. Everything from the technical corpus keeps its own
+  // file order and lands in "Advanced / Test Fixtures" below.
+  window.ES_EXPLAINER_EXAMPLES = scenarios.concat(curatedSamples, fixtures);
 })();

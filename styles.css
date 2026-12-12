@@ -64,7 +64,7 @@ select {
 
 .sample-picker {
   display: grid;
-  grid-template-columns: auto minmax(180px, 240px);
+  grid-template-columns: auto minmax(240px, 380px);
   gap: 8px;
   align-items: center;
   color: var(--muted);

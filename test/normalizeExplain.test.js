@@ -244,6 +244,18 @@ describe('symbolic equation metadata', () => {
     assert.strictEqual(result.rows[1].equation, 's1 = BM25');
   });
 
+  it('reads a boost child inside a weight layer as multiplication', () => {
+    const raw = weightNode('title', 'elasticsearch', 1.2);
+    raw.value = 3.6;
+    raw.description = 'weight(title:elasticsearch^3.0 in 7) [PerFieldSimilarity], result of:';
+    raw.details.push({ value: 3, description: 'boost', details: [] });
+
+    const result = normalizeExplain(raw);
+
+    assert.strictEqual(result.rootEquation, 's0 = BM25 * boost');
+    assert.strictEqual(result.rows[4].equation, 's4 = 3');
+  });
+
   it('keeps max of: and min of: as function-style expressions', () => {
     const max = normalizeExplain({
       value: 1,
