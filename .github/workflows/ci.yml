@@ -1,0 +1,41 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Syntax check and unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Show the Node version
+        run: node --version
+
+      # Every file the page loads is parsed here: the static app has no build
+      # step, so a syntax error would otherwise only show up in the browser.
+      - name: Check JavaScript syntax
+        run: |
+          set -euo pipefail
+          mapfile -t files < <(find . -type f -name '*.js' -not -path './.git/*' | sort)
+          printf '%s\n' "${files[@]}"
+          for file in "${files[@]}"; do
+            node --check "$file"
+          done
+
+      - name: Run unit tests
+        run: node --test
