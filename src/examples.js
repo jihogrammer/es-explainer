@@ -73,10 +73,11 @@
     ],
   };
 
-  window.ES_EXPLAINER_EXAMPLES = [
+  const curatedSamples = [
     {
       id: 'search-basics',
       label: 'Search basics',
+      group: 'Curated samples',
       description: 'Two explained hits from a query over title and body fields.',
       payload: {
         took: 7,
@@ -107,6 +108,7 @@
     {
       id: 'phrase-function-score',
       label: 'Phrase and function score',
+      group: 'Curated samples',
       description: 'A phrase match boosted by freshness and popularity scoring.',
       payload: {
         took: 11,
@@ -141,4 +143,12 @@
       },
     },
   ];
+
+  const fixtures = Array.isArray(window.ES_EXPLAINER_FIXTURES)
+    ? window.ES_EXPLAINER_FIXTURES
+    : [];
+
+  // Curated samples stay first; fixtures keep their own file order so the
+  // picker groups read in a stable order.
+  window.ES_EXPLAINER_EXAMPLES = curatedSamples.concat(fixtures);
 })();
