@@ -58,6 +58,23 @@ button:hover {
   background: var(--accent-strong);
 }
 
+button.secondary {
+  background: var(--surface);
+  border-color: var(--line);
+  color: var(--accent-strong);
+}
+
+button.secondary:hover {
+  background: var(--surface-muted);
+}
+
+button:disabled {
+  cursor: not-allowed;
+  background: var(--surface-muted);
+  border-color: var(--line);
+  color: var(--muted);
+}
+
 select {
   padding: 0 34px 0 12px;
 }
@@ -109,9 +126,46 @@ p {
 
 .share {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  gap: 10px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
   align-items: center;
+}
+
+.share__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.share__status {
+  min-height: 18px;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.share__status.is-warning {
+  color: var(--danger);
+}
+
+.share__option {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 7px;
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+
+.share .share__option input {
+  flex: 0 0 auto;
+  width: 16px;
+  min-width: 16px;
+  height: 16px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  accent-color: var(--accent);
 }
 
 .share input {
@@ -408,7 +462,7 @@ td:nth-child(3) {
 @media (min-width: 900px) {
   .app__header {
     grid-template-columns: minmax(0, 1fr) minmax(380px, 0.8fr);
-    align-items: end;
+    align-items: start;
   }
 
   .results {
