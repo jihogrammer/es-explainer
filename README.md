@@ -1,0 +1,83 @@
+# ES Explainer
+
+**Read an Elasticsearch `explain` response without a cluster, a proxy, or a CORS setting.** Paste the JSON you already have and see which clauses produced a hit's score, how each node contributes to its parent, and the equation behind every step.
+
+[**Open ES Explainer →**](https://jihogrammer.github.io/es-explainer/)
+
+![ES Explainer showing a starter search response, the tree chart, and the node table with share and equation columns](docs/screenshot.jpg)
+
+## Why
+
+`explain=true` returns a tree of scores as flat text. Reading 50 lines of `sum of:` / `idf` / `tfNorm` to find out why document A outranks document B is slow, and existing tools either need cluster access (and CORS opened to the browser) or only format the text. ES Explainer works on a pasted response, renders the tree, and turns each node into an equation.
+
+It is **not** a query runner. It never calls your cluster, holds no credentials, and sends nothing to a server — every byte stays in the browser tab.
+
+## What it shows
+
+- **Hit overview** — every hit with its score, explained score, node count, and max depth; pick one to inspect.
+- **Node table** — path, depth, score, **share of the parent score**, symbolic equation, description, child count. Hover a share to see the child/parent numbers and what the parent operator means.
+- **Tree chart** — the default view: one row per node, indented by depth, bar length = score, colour = share of parent. A flat score bar chart, share, depth and child-count modes are also available.
+- **Equations** — `sum of:` → `+`, `product of:` → `*`, `max of:` → `max(...)`, with `BM25`, `idf`, `tfNorm` leaves carrying their `computed as ...` formulas.
+- **Samples** — quick scenarios (title boost, must vs filter, function_score, multi-hit, partial responses) plus a fixture corpus, each with a note on what it demonstrates.
+
+## Usage
+
+1. Run your search with `"explain": true` and copy the whole response JSON (or just the `_explanation` object of one hit).
+2. Paste it into **Search Response JSON**, or pick a sample from the **Sample** menu to explore first.
+3. Select a hit in **Hit Overview** to see its tree, share columns, and equations.
+
+## Sharing a response
+
+**Copy Share Link** puts the response in the URL hash — no server, no upload.
+
+- Document `_source` is **left out by default** so client documents do not travel into browser history, chat, or mail. Tick **Include document _source in links** if a colleague needs the document bodies.
+- The JSON is minified before encoding. Links over **8,000 characters** are refused rather than half-working: the copy button switches to `Link too long` and the message tells you the measured length. Use **Copy JSON** or **Download JSON** and send the file instead.
+- Links produced by earlier versions still open.
+
+## Run locally
+
+No build, no dependencies, no package.json:
+
+```bash
+git clone https://github.com/jihogrammer/es-explainer.git
+cd es-explainer
+python3 -m http.server 8000   # or open index.html directly
+# http://localhost:8000
+```
+
+`index.html` also works from `file://`.
+
+## Tests
+
+The normalizer, the sample registry, the contribution maths, and the share-payload shaping are covered by Node's built-in test runner (Node 20+):
+
+```bash
+node --test
+```
+
+## Layout
+
+```
+index.html              page shell; loads the scripts below in order
+app.js                  DOM: tables, tree chart, samples, share state
+lib/normalizeExplain.js single source of truth for normalization, equations,
+                        contribution shares, and share payload shaping
+src/examples.js         curated samples
+src/scenarios.js        quick scenarios (the first one is the starter sample)
+src/fixtures.js         larger fixture corpus
+styles.css              static styles, responsive layout
+test/                   node --test suites
+docs/                   screenshot and agent operation docs
+```
+
+## Privacy
+
+Everything happens in the tab. There is no backend, no analytics, and no request to Elasticsearch. A pasted response is only as exposed as the URL you choose to share, and `_source` is omitted from that URL by default.
+
+## License
+
+[MIT](LICENSE)
+
+---
+
+Repository workflow notes for agents live in [`docs/agent-operation-rules.md`](docs/agent-operation-rules.md).
