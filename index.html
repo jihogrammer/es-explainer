@@ -57,65 +57,34 @@
       </section>
 
       <section class="results" aria-label="Visualizations">
-        <div class="results__left">
-          <article class="panel overview-panel">
-            <div class="panel-heading">
-              <div>
-                <h2>Hit Overview</h2>
-                <p id="overview-caption">Parsed hits from the response</p>
-              </div>
+        <article class="panel overview-panel">
+          <div class="panel-heading">
+            <div>
+              <h2>Hit Overview</h2>
+              <p id="overview-caption">Parsed hits from the response</p>
             </div>
-            <div class="table-wrap">
-              <table class="hit-table">
-                <thead>
-                  <tr>
-                    <th>_index</th>
-                    <th>_id</th>
-                    <th>_score</th>
-                    <th>Root score</th>
-                    <th>Nodes</th>
-                    <th>Max depth</th>
-                    <th>Root description</th>
-                  </tr>
-                </thead>
-                <tbody id="hit-table">
-                  <tr>
-                    <td colspan="7" class="empty-cell">Valid search response data will render here.</td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-          </article>
-
-          <article class="panel table-panel">
-            <div class="panel-heading">
-              <div>
-                <h2>Node Table</h2>
-                <p id="node-caption">Select an explained hit to inspect its tree</p>
-                <p id="node-equation" class="equation-caption"></p>
-              </div>
-            </div>
-            <div class="table-wrap">
-              <table class="node-table">
-                <thead>
-                  <tr>
-                    <th>Path</th>
-                    <th>Depth</th>
-                    <th>Score</th>
-                    <th>Equation</th>
-                    <th>Description</th>
-                    <th>Children</th>
-                  </tr>
-                </thead>
-                <tbody id="node-table">
-                  <tr>
-                    <td colspan="6" class="empty-cell">Valid explain data will render here.</td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-          </article>
-        </div>
+          </div>
+          <div class="table-wrap">
+            <table class="hit-table">
+              <thead>
+                <tr>
+                  <th>_index</th>
+                  <th>_id</th>
+                  <th>_score</th>
+                  <th>Root score</th>
+                  <th>Nodes</th>
+                  <th>Max depth</th>
+                  <th>Root description</th>
+                </tr>
+              </thead>
+              <tbody id="hit-table">
+                <tr>
+                  <td colspan="7" class="empty-cell">Valid search response data will render here.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </article>
 
         <article class="panel chart-panel">
           <div class="panel-heading">
@@ -132,6 +101,35 @@
           <div class="chart-wrap">
             <canvas id="score-chart" width="900" height="460" aria-label="Explain chart"></canvas>
             <div id="chart-empty" class="empty-state">Valid explain data will render here.</div>
+          </div>
+        </article>
+
+        <article class="panel table-panel">
+          <div class="panel-heading">
+            <div>
+              <h2>Node Table</h2>
+              <p id="node-caption">Select an explained hit to inspect its tree</p>
+              <p id="node-equation" class="equation-caption"></p>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table class="node-table">
+              <thead>
+                <tr>
+                  <th>Path</th>
+                  <th>Depth</th>
+                  <th>Score</th>
+                  <th>Equation</th>
+                  <th>Description</th>
+                  <th>Children</th>
+                </tr>
+              </thead>
+              <tbody id="node-table">
+                <tr>
+                  <td colspan="6" class="empty-cell">Valid explain data will render here.</td>
+                </tr>
+              </tbody>
+            </table>
           </div>
         </article>
       </section>
