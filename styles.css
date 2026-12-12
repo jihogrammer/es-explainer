@@ -365,7 +365,7 @@ td:nth-child(3) {
 }
 
 .node-table {
-  min-width: 620px;
+  min-width: 700px;
 }
 
 .node-table th:first-child,
@@ -402,6 +402,40 @@ td:nth-child(3) {
 }
 
 .hit-table tbody tr.is-muted {
+  color: var(--muted);
+}
+
+.share-cell {
+  display: grid;
+  grid-template-columns: 52px auto;
+  align-items: center;
+  gap: 7px;
+  min-width: 92px;
+}
+
+.share-cell__bar {
+  display: block;
+  height: 7px;
+  border-radius: 999px;
+  background: #e3eaf2;
+  overflow: hidden;
+}
+
+.share-cell__fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent);
+}
+
+.share-cell__label {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: #344255;
+}
+
+.share-cell--factor {
+  grid-template-columns: auto;
   color: var(--muted);
 }
 
