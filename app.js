@@ -30,6 +30,7 @@
   const normalizer = window.EsExplain || {};
   const normalizeExplainPayload = normalizer.normalizeExplainPayload;
   const buildShareText = normalizer.buildShareText;
+  const parseExplainInput = normalizer.parseExplainInput;
 
   let currentRows = [];
   let currentPayload = null;
@@ -50,6 +51,38 @@
     errorMessage.textContent = text;
     errorMessage.className = 'message';
     if (type) errorMessage.classList.add(`is-${type}`);
+  }
+
+  /**
+   * A parse error is written the way a compiler writes it: the position, the
+   * line that failed, and a caret under the column, so a bad paste can be fixed
+   * without counting characters.
+   */
+  function parseErrorText(error) {
+    const lines = [error.message];
+    if (typeof error.source === 'string' && error.source) {
+      const gutter = String(error.line || 1);
+      lines.push(`  ${gutter} | ${error.source}`);
+      lines.push(`  ${' '.repeat(gutter.length)} | ${' '.repeat(Math.max(0, (error.caret || 1) - 1))}^`);
+    }
+    if (error.hint) lines.push(error.hint);
+    return lines.join('\n');
+  }
+
+  function parseNoteText(notes) {
+    if (!notes) return '';
+    const parts = [];
+    if (notes.comments) parts.push(`${notes.comments} comment${notes.comments === 1 ? '' : 's'}`);
+    if (notes.requestLines) parts.push(`${notes.requestLines} request line${notes.requestLines === 1 ? '' : 's'}`);
+    if (notes.trailingCommas) {
+      parts.push(`${notes.trailingCommas} trailing comma${notes.trailingCommas === 1 ? '' : 's'}`);
+    }
+    return parts.length ? `cleaned ${parts.join(', ')}` : '';
+  }
+
+  function readInput(text) {
+    const parsed = parseExplainInput(text);
+    return { raw: parsed.raw, notes: parsed.notes };
   }
 
   function renderSummary(normalized) {
@@ -436,7 +469,7 @@
     const raw = input.value.trim();
     if (!raw) return '';
     try {
-      return JSON.stringify(JSON.parse(raw));
+      return JSON.stringify(readInput(raw).raw);
     } catch (error) {
       return raw;
     }
@@ -446,7 +479,7 @@
     const raw = input.value.trim();
     if (!raw) return '';
     try {
-      return buildShareText(JSON.parse(raw), { includeSource: includeSource.checked });
+      return buildShareText(readInput(raw).raw, { includeSource: includeSource.checked });
     } catch (error) {
       return raw;
     }
@@ -528,18 +561,28 @@
     }
 
     try {
-      const raw = JSON.parse(text);
-      const payload = normalizeExplainPayload(raw);
+      const parsed = readInput(text);
+      const payload = normalizeExplainPayload(parsed.raw);
       currentPayload = payload;
       selectedHitIndex = payload.selectedIndex;
-      inputStatus.textContent = payload.kind === 'search-response' ? 'Parsed search response' : 'Parsed bare explain object';
+      inputStatus.textContent = payload.kind === 'search-response'
+        ? 'Parsed search response'
+        : payload.kind === 'single-hit'
+          ? 'Parsed single hit'
+          : 'Parsed bare explain object';
       const explainedCount = payload.hits.filter((hit) => hit.hasExplanation).length;
-      setMessage(`Rendered ${payload.hits.length} hit${payload.hits.length === 1 ? '' : 's'} with ${explainedCount} explanation${explainedCount === 1 ? '' : 's'}.`, 'ok');
+      const noteText = parseNoteText(parsed.notes);
+      const summaryText = `Rendered ${payload.hits.length} hit${payload.hits.length === 1 ? '' : 's'} with ${explainedCount} explanation${explainedCount === 1 ? '' : 's'}.`;
+      setMessage(noteText ? `${summaryText} (${noteText})` : summaryText, 'ok');
       renderSelectedHit();
     } catch (error) {
       inputStatus.textContent = 'Input needs attention';
-      const prefix = error instanceof SyntaxError ? 'Invalid JSON' : 'Malformed payload';
-      setMessage(`${prefix}: ${error.message}`, 'error');
+      if (error && error.name === 'ParseInputError') {
+        setMessage(parseErrorText(error), 'error');
+      } else {
+        const prefix = error instanceof SyntaxError ? 'Invalid JSON' : 'Malformed payload';
+        setMessage(`${prefix}: ${error.message}`, 'error');
+      }
       clearVisuals();
     }
   }
@@ -632,7 +675,7 @@
   function findMatchingSample(text) {
     let parsed;
     try {
-      parsed = JSON.parse(text);
+      parsed = readInput(text).raw;
     } catch (error) {
       return null;
     }
@@ -732,7 +775,7 @@
     applySample(selected);
   });
 
-  if (typeof normalizeExplainPayload !== 'function') {
+  if (typeof normalizeExplainPayload !== 'function' || typeof parseExplainInput !== 'function') {
     inputStatus.textContent = 'Normalizer failed to load';
     setMessage('The explain normalizer could not be loaded. Reload the page.', 'error');
     return;
