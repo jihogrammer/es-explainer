@@ -120,7 +120,7 @@ describe('compareHits', () => {
     const b = hit('b', { value: 1, description: 'sum of:', details: [weight('title', 'x', 2, 1)] });
     const result = compareHits(a, b);
 
-    assert.strictEqual(result.rows.length, 1);
+    assert.strictEqual(result.rows.length, 99);
     assert.strictEqual(result.rows[0].label, 'BM25 · title:x');
     assert.strictEqual(result.rows[0].a, 2);
   });
@@ -130,7 +130,7 @@ describe('compareHits', () => {
     const b = hit('b', weight('body', 'x', 2, 0.7));
     const result = compareHits(a, b);
 
-    assert.strictEqual(result.rows.length, 1);
+    assert.strictEqual(result.rows.length, 99);
     assert.strictEqual(result.rows[0].label, 'BM25 · body:x');
     assert.strictEqual(result.rows[0].delta, -0.7);
     assert.deepStrictEqual(result.total, { a: 1.4, b: 0.7, delta: -0.7 });
