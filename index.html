@@ -11,7 +11,7 @@
       <header class="app__header">
         <div>
           <h1>ES Explainer</h1>
-          <p>Paste an Elasticsearch search response with explain data to inspect hits, scoring nodes, and score charts.</p>
+          <p>Paste an Elasticsearch search response with explain data to inspect hits, scoring nodes, symbolic equations, and score charts.</p>
         </div>
         <div class="share">
           <button id="copy-link" type="button">Copy Share Link</button>
@@ -92,22 +92,24 @@
               <div>
                 <h2>Node Table</h2>
                 <p id="node-caption">Select an explained hit to inspect its tree</p>
+                <p id="node-equation" class="equation-caption"></p>
               </div>
             </div>
             <div class="table-wrap">
-              <table>
+              <table class="node-table">
                 <thead>
                   <tr>
                     <th>Path</th>
                     <th>Depth</th>
                     <th>Score</th>
+                    <th>Equation</th>
                     <th>Description</th>
                     <th>Children</th>
                   </tr>
                 </thead>
                 <tbody id="node-table">
                   <tr>
-                    <td colspan="5" class="empty-cell">Valid explain data will render here.</td>
+                    <td colspan="6" class="empty-cell">Valid explain data will render here.</td>
                   </tr>
                 </tbody>
               </table>
@@ -135,6 +137,7 @@
       </section>
     </main>
 
+    <script src="lib/normalizeExplain.js"></script>
     <script src="src/examples.js"></script>
     <script src="app.js"></script>
   </body>

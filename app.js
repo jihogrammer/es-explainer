@@ -6,6 +6,7 @@
   const overviewCaption = document.getElementById('overview-caption');
   const nodeTable = document.getElementById('node-table');
   const nodeCaption = document.getElementById('node-caption');
+  const nodeEquation = document.getElementById('node-equation');
   const chart = document.getElementById('score-chart');
   const chartMode = document.getElementById('chart-mode');
   const chartCaption = document.getElementById('chart-caption');
@@ -17,162 +18,16 @@
   const copyLink = document.getElementById('copy-link');
   const sampleSelect = document.getElementById('sample-select');
 
+  const normalizer = window.EsExplain || {};
+  const normalizeExplainPayload = normalizer.normalizeExplainPayload;
+
   let currentRows = [];
   let currentPayload = null;
   let selectedHitIndex = -1;
   let debounceId = 0;
 
-  function isObject(value) {
-    return value !== null && typeof value === 'object' && !Array.isArray(value);
-  }
-
-  function childrenFor(node) {
-    const children = [];
-
-    if (Array.isArray(node.details)) {
-      node.details.forEach((child, index) => children.push({ key: String(index), raw: child }));
-    }
-
-    if (isObject(node.explanation)) {
-      Object.keys(node.explanation)
-        .sort()
-        .forEach((key) => children.push({ key, raw: node.explanation[key] }));
-    }
-
-    return children;
-  }
-
-  function normalizeNode(raw, pathParts, depth, rank) {
-    const source = isObject(raw) ? raw : {};
-    const childSources = childrenFor(source);
-    const score = typeof source.score === 'number'
-      ? source.score
-      : typeof source.value === 'number'
-        ? source.value
-        : 0;
-
-    const node = {
-      path: pathParts.join('.'),
-      depth,
-      rank,
-      score,
-      description: source.description === undefined ? null : String(source.description),
-      childCount: childSources.length,
-      children: [],
-    };
-
-    const rows = [node];
-    childSources.forEach(({ key, raw: childRaw }, index) => {
-      const childResult = normalizeNode(childRaw, pathParts.concat(key), depth + 1, index);
-      node.children.push(childResult.node);
-      rows.push(...childResult.rows);
-    });
-
-    return { node, rows };
-  }
-
-  function hasExplainShape(raw) {
-    return isObject(raw) && (
-      'value' in raw ||
-      'score' in raw ||
-      'description' in raw ||
-      Array.isArray(raw.details) ||
-      isObject(raw.explanation)
-    );
-  }
-
-  function normalizeExplain(raw) {
-    if (!hasExplainShape(raw)) {
-      throw new Error('Expected an explain object with fields like value, score, description, details, or explanation.');
-    }
-
-    const result = normalizeNode(raw, [], 0, 0);
-    return {
-      score: result.node.score,
-      description: result.node.description,
-      tree: result.node,
-      rows: result.rows,
-      maxDepth: result.rows.reduce((largest, row) => Math.max(largest, row.depth), 0),
-    };
-  }
-
-  function metricSummary(explanation) {
-    if (!explanation) return null;
-    const normalized = normalizeExplain(explanation);
-    return {
-      explanation,
-      normalized,
-      rootScore: normalized.score,
-      nodeCount: normalized.rows.length,
-      maxDepth: normalized.maxDepth,
-      rootDescription: normalized.description || '',
-    };
-  }
-
-  function normalizeHit(hit, index) {
-    const source = isObject(hit) ? hit : {};
-    let metrics = null;
-    let error = '';
-
-    if (source._explanation !== undefined) {
-      try {
-        metrics = metricSummary(source._explanation);
-      } catch (err) {
-        error = err.message;
-      }
-    }
-
-    return {
-      index,
-      indexName: source._index === undefined ? '-' : String(source._index),
-      id: source._id === undefined ? String(index + 1) : String(source._id),
-      score: typeof source._score === 'number' ? source._score : null,
-      hasExplanation: !!metrics,
-      error,
-      ...metrics,
-    };
-  }
-
-  function normalizePayload(raw) {
-    if (!isObject(raw)) {
-      throw new Error('Expected a JSON object at the root.');
-    }
-
-    if (isObject(raw.hits) && Array.isArray(raw.hits.hits)) {
-      const hits = raw.hits.hits.map(normalizeHit);
-      const firstExplainedIndex = hits.findIndex((hit) => hit.hasExplanation);
-      return {
-        kind: 'search-response',
-        hits,
-        selectedIndex: firstExplainedIndex,
-      };
-    }
-
-    if (hasExplainShape(raw)) {
-      const normalized = normalizeExplain(raw);
-      return {
-        kind: 'bare-explain',
-        hits: [
-          {
-            index: 0,
-            indexName: '(bare explain)',
-            id: 'root',
-            score: null,
-            hasExplanation: true,
-            error: '',
-            explanation: raw,
-            normalized,
-            rootScore: normalized.score,
-            nodeCount: normalized.rows.length,
-            maxDepth: normalized.maxDepth,
-            rootDescription: normalized.description || '',
-          },
-        ],
-        selectedIndex: 0,
-      };
-    }
-
-    throw new Error('Expected a search response with hits.hits or a bare explain object.');
+  function samples() {
+    return Array.isArray(window.ES_EXPLAINER_EXAMPLES) ? window.ES_EXPLAINER_EXAMPLES : [];
   }
 
   function numberLabel(value) {
@@ -186,10 +41,10 @@
     if (type) errorMessage.classList.add(`is-${type}`);
   }
 
-  function renderSummary(result) {
-    rootScore.textContent = numberLabel(result.score);
-    nodeCount.textContent = String(result.rows.length);
-    maxDepth.textContent = String(result.maxDepth);
+  function renderSummary(normalized) {
+    rootScore.textContent = numberLabel(normalized.score);
+    nodeCount.textContent = String(normalized.rows.length);
+    maxDepth.textContent = String(normalized.maxDepth);
   }
 
   function clearSummary() {
@@ -246,7 +101,7 @@
     nodeTable.innerHTML = '';
 
     if (!rows.length) {
-      nodeTable.innerHTML = '<tr><td colspan="5" class="empty-cell">Select a hit with _explanation to render node details.</td></tr>';
+      nodeTable.innerHTML = '<tr><td colspan="6" class="empty-cell">Select a hit with _explanation to render node details.</td></tr>';
       return;
     }
 
@@ -257,14 +112,23 @@
         <td class="path"></td>
         <td></td>
         <td></td>
+        <td class="equation"></td>
         <td class="description"></td>
         <td></td>
       `;
-      tr.children[0].textContent = row.path || 'root';
+
+      const symbol = document.createElement('span');
+      symbol.className = 'symbol';
+      symbol.textContent = row.symbol || '-';
+      tr.children[0].appendChild(symbol);
+      tr.children[0].appendChild(document.createTextNode(row.path || 'root'));
+
       tr.children[1].textContent = String(row.depth);
       tr.children[2].textContent = numberLabel(row.score);
-      tr.children[3].textContent = row.description || '(no description)';
-      tr.children[4].textContent = String(row.childCount);
+      tr.children[3].textContent = row.equation || '-';
+      tr.children[3].title = row.equation || '';
+      tr.children[4].textContent = row.description || '(no description)';
+      tr.children[5].textContent = String(row.childCount);
       fragment.appendChild(tr);
     });
     nodeTable.appendChild(fragment);
@@ -361,6 +225,7 @@
       currentRows = [];
       clearSummary();
       nodeCaption.textContent = hit ? 'Selected hit does not include _explanation' : 'Select an explained hit to inspect its tree';
+      nodeEquation.textContent = '';
       renderTable([]);
       renderChart([]);
       renderHitOverview(currentPayload);
@@ -369,6 +234,7 @@
 
     currentRows = hit.normalized.rows;
     nodeCaption.textContent = `Preorder traversal for ${hit.indexName} / ${hit.id}`;
+    nodeEquation.textContent = hit.normalized.rootEquation || '';
     renderSummary(hit.normalized);
     renderTable(currentRows);
     renderChart(currentRows);
@@ -387,6 +253,7 @@
     selectedHitIndex = -1;
     overviewCaption.textContent = 'Parsed hits from the response';
     nodeCaption.textContent = 'Select an explained hit to inspect its tree';
+    nodeEquation.textContent = '';
     clearSummary();
     renderHitOverview(null);
     renderTable([]);
@@ -451,7 +318,7 @@
 
     try {
       const raw = JSON.parse(text);
-      const payload = normalizePayload(raw);
+      const payload = normalizeExplainPayload(raw);
       currentPayload = payload;
       selectedHitIndex = payload.selectedIndex;
       inputStatus.textContent = payload.kind === 'search-response' ? 'Parsed search response' : 'Parsed bare explain object';
@@ -492,20 +359,32 @@
   }
 
   function populateSamples() {
-    const examples = Array.isArray(window.ES_EXPLAINER_EXAMPLES)
-      ? window.ES_EXPLAINER_EXAMPLES
-      : [];
+    const list = samples();
 
-    examples.forEach((example) => {
-      const option = document.createElement('option');
-      option.value = example.id;
-      option.textContent = example.label;
-      sampleSelect.appendChild(option);
+    if (!list.length) {
+      sampleSelect.disabled = true;
+      return;
+    }
+
+    const groups = new Map();
+    list.forEach((sample) => {
+      const name = sample.group || 'Samples';
+      if (!groups.has(name)) groups.set(name, []);
+      groups.get(name).push(sample);
     });
 
-    if (!examples.length) {
-      sampleSelect.disabled = true;
-    }
+    groups.forEach((entries, name) => {
+      const optgroup = document.createElement('optgroup');
+      optgroup.label = name;
+      entries.forEach((sample) => {
+        const option = document.createElement('option');
+        option.value = sample.id;
+        option.textContent = sample.label;
+        if (sample.description) option.title = sample.description;
+        optgroup.appendChild(option);
+      });
+      sampleSelect.appendChild(optgroup);
+    });
   }
 
   input.addEventListener('input', scheduleParse);
@@ -544,16 +423,21 @@
   });
 
   sampleSelect.addEventListener('change', () => {
-    const examples = Array.isArray(window.ES_EXPLAINER_EXAMPLES)
-      ? window.ES_EXPLAINER_EXAMPLES
-      : [];
-    const selected = examples.find((example) => example.id === sampleSelect.value);
+    const selected = samples().find((sample) => sample.id === sampleSelect.value);
     if (!selected) return;
 
     input.value = JSON.stringify(selected.payload, null, 2);
     input.dispatchEvent(new Event('input', { bubbles: true }));
     input.focus();
+    input.setSelectionRange(0, 0);
+    input.scrollTop = 0;
   });
+
+  if (typeof normalizeExplainPayload !== 'function') {
+    inputStatus.textContent = 'Normalizer failed to load';
+    setMessage('The explain normalizer could not be loaded. Reload the page.', 'error');
+    return;
+  }
 
   populateSamples();
   restoreState();
