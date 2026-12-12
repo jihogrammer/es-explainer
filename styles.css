@@ -76,17 +76,30 @@ button:disabled {
 }
 
 select {
+  min-width: 0;
+  max-width: 100%;
   padding: 0 34px 0 12px;
 }
 
 .sample-picker {
   display: grid;
-  grid-template-columns: auto minmax(240px, 380px);
+  grid-template-columns: auto minmax(0, 380px);
   gap: 8px;
   align-items: center;
   color: var(--muted);
   font-size: 0.9rem;
   font-weight: 650;
+}
+
+/* The control sizes itself to its widest option by default; cap it to the card
+   so a long sample label clips instead of widening the page on phones. */
+.sample-picker select {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .sample-block {
@@ -548,7 +561,7 @@ td:nth-child(3) {
   }
 
   .sample-picker {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .sample-block {
