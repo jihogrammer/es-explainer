@@ -997,5 +997,3 @@
   populateSamples();
   restoreState();
 })();
-
-const broken = ;
