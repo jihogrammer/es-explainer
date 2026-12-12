@@ -110,7 +110,7 @@
     nodeTable.innerHTML = '';
 
     if (!rows.length) {
-      nodeTable.innerHTML = '<tr><td colspan="6" class="empty-cell">Select a hit with _explanation to render node details.</td></tr>';
+      nodeTable.innerHTML = '<tr><td colspan="7" class="empty-cell">Select a hit with _explanation to render node details.</td></tr>';
       return;
     }
 
@@ -121,6 +121,7 @@
         <td class="path"></td>
         <td></td>
         <td></td>
+        <td class="share"></td>
         <td class="equation"></td>
         <td class="description"></td>
         <td></td>
@@ -134,24 +135,88 @@
 
       tr.children[1].textContent = String(row.depth);
       tr.children[2].textContent = numberLabel(row.score);
-      tr.children[3].textContent = row.equation || '-';
-      tr.children[3].title = row.equation || '';
-      tr.children[4].textContent = row.description || '(no description)';
-      tr.children[5].textContent = String(row.childCount);
+      const share = shareCell(row);
+      tr.children[3].appendChild(share);
+      tr.children[3].title = share.title;
+      tr.children[4].textContent = row.equation || '-';
+      tr.children[4].title = row.equation || '';
+      tr.children[5].textContent = row.description || '(no description)';
+      tr.children[6].textContent = String(row.childCount);
       fragment.appendChild(tr);
     });
     nodeTable.appendChild(fragment);
   }
 
+  function shareCell(row) {
+    const wrap = document.createElement('span');
+    wrap.className = 'share-cell';
+
+    if (row.share === null || row.share === undefined) {
+      wrap.textContent = '-';
+      wrap.title = 'The parent score is 0, so a share of it is not defined.';
+      return wrap;
+    }
+
+    // Under a `product of:` parent a child is a factor, so child/parent is not a
+    // share of the total (it can exceed 100%). Show the factor instead of a lie.
+    if (row.shareKind === 'factor') {
+      wrap.classList.add('share-cell--factor');
+      const factor = document.createElement('span');
+      factor.className = 'share-cell__label';
+      factor.textContent = `\u00d7${factorLabel(row.share)}`;
+      wrap.appendChild(factor);
+      wrap.title = `Child score ${numberLabel(row.score)} / parent score ${numberLabel(row.parentScore)}: a factor of the product, not an added part.`;
+      return wrap;
+    }
+
+    const percent = Math.min(100, Math.max(0, row.sharePercent));
+    const bar = document.createElement('span');
+    bar.className = 'share-cell__bar';
+    const fill = document.createElement('span');
+    fill.className = 'share-cell__fill';
+    fill.style.width = `${percent}%`;
+    bar.appendChild(fill);
+
+    const label = document.createElement('span');
+    label.className = 'share-cell__label';
+    label.textContent = `${row.sharePercent}%`;
+
+    wrap.appendChild(bar);
+    wrap.appendChild(label);
+    const hint = shareHint(row);
+    wrap.title = row.path === ''
+      ? 'Root score: 100% of itself.'
+      : `Child score ${numberLabel(row.score)} / parent score ${numberLabel(row.parentScore)}.${hint ? ` ${hint}` : ''}`;
+    return wrap;
+  }
+
+  function factorLabel(value) {
+    if (!Number.isFinite(value)) return '-';
+    if (Math.abs(value) >= 100) return String(Math.round(value));
+    return value.toFixed(2);
+  }
+
+  function shareHint(row) {
+    if (row.parentOperator === 'sum') return 'A sum of: parent splits its score across these children.';
+    if (row.parentOperator === 'product') return 'A product of: parent multiplies its children, so this is a factor share, not an added part.';
+    if (row.parentOperator === 'max') return 'A max of: parent takes its largest child; other children contribute nothing to the total.';
+    if (row.parentOperator === 'min') return 'A min of: parent takes its smallest child.';
+    return '';
+  }
+
   function metricFor(row) {
     if (chartMode.value === 'depth') return row.depth;
     if (chartMode.value === 'children') return row.childCount;
+    if (chartMode.value === 'share') {
+      return row.sharePercent === null ? 0 : Math.min(100, Math.max(0, row.sharePercent));
+    }
     return row.score;
   }
 
   function updateChartCaption() {
     const labels = {
       score: 'Node scores by traversal order',
+      share: 'Share of the parent score by traversal order',
       depth: 'Node depth by traversal order',
       children: 'Child counts by traversal order',
     };
@@ -416,7 +481,7 @@
       }
 
       input.value = typeof state.text === 'string' ? state.text : '';
-      if (['score', 'depth', 'children'].includes(state.mode)) {
+      if (['score', 'share', 'depth', 'children'].includes(state.mode)) {
         chartMode.value = state.mode;
       }
       includeSource.checked = state.source === true;
