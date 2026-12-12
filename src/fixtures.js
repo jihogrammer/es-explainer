@@ -11,12 +11,13 @@
  *
  * Each entry is `{ id, label, group, description, payload }`. A payload is a
  * full search response or a bare explain object, exactly what a user pastes.
+ *
+ * Every fixture sits in the "Advanced / Test Fixtures" optgroup, below the
+ * quick scenarios in src/scenarios.js. The label prefix keeps the operator
+ * family readable now that the picker shows one long group.
  */
 (function () {
-  const similarity = 'Similarity (BM25)';
-  const compound = 'Compound queries';
-  const functions = 'Function score';
-  const shapes = 'Response shapes';
+  const advanced = 'Advanced / Test Fixtures';
 
   function idf(value) {
     return {
@@ -78,14 +79,14 @@
     {
       id: 'fixture-bm25-term',
       label: 'BM25 · single term',
-      group: similarity,
+      group: advanced,
       description: 'Term query: a field weight wrapping idf × tfNorm, pasted as a bare explain object.',
       payload: perFieldSimilarity('title', 'elasticsearch', 41, 0.2876821, 1.0),
     },
     {
       id: 'fixture-bm25-two-terms',
       label: 'BM25 · two terms summed',
-      group: similarity,
+      group: advanced,
       description: 'A two-term query whose per-field similarity scores are added by a `sum of:` node.',
       payload: searchResponse([
         hit(
@@ -107,7 +108,7 @@
     {
       id: 'fixture-bm25-phrase',
       label: 'BM25 · phrase match',
-      group: similarity,
+      group: advanced,
       description: 'Phrase query scoring with phraseFreq, the shape that most often confuses readers.',
       payload: {
         value: 1.8723,
@@ -134,7 +135,7 @@
     {
       id: 'fixture-multi-field-dis-max',
       label: 'dis_max · multi-field tie breaker',
-      group: similarity,
+      group: advanced,
       description: 'Multi-match across two fields: the best field wins and a tie breaker adds a share of the rest.',
       payload: searchResponse([
         hit(
@@ -165,7 +166,7 @@
     {
       id: 'fixture-bool-should',
       label: 'bool · should clauses summed',
-      group: compound,
+      group: advanced,
       description: 'A bool query with two should clauses: both term scores are added together.',
       payload: searchResponse([
         hit(
@@ -197,7 +198,7 @@
     {
       id: 'fixture-bool-must-filter',
       label: 'bool · must with filter',
-      group: compound,
+      group: advanced,
       description: 'Filter clauses add no score: the match-all branch contributes zero to the sum.',
       payload: searchResponse([
         hit(
@@ -229,7 +230,7 @@
     {
       id: 'fixture-boosting-query',
       label: 'boosting · positive against negative',
-      group: compound,
+      group: advanced,
       description: 'Boosting query: the positive clause is multiplied by its boost, the negative clause subtracts a share.',
       payload: searchResponse([
         hit(
@@ -265,7 +266,7 @@
     {
       id: 'fixture-constant-score',
       label: 'constant_score · wrapper boost',
-      group: compound,
+      group: advanced,
       description: 'A constant_score query drops the child score and reports only the boost it applies.',
       payload: {
         value: 2.5,
@@ -276,7 +277,7 @@
     {
       id: 'fixture-nested-query',
       label: 'nested · child similarity',
-      group: compound,
+      group: advanced,
       description: 'A nested query scored alongside a block join filter, common in product and comment search.',
       payload: searchResponse([
         hit(
@@ -299,7 +300,7 @@
     {
       id: 'fixture-function-score-decay',
       label: 'function_score · decay product',
-      group: functions,
+      group: advanced,
       description: 'Query score multiplied by an exponential date decay.',
       payload: searchResponse([
         hit(
@@ -334,7 +335,7 @@
     {
       id: 'fixture-function-score-sum',
       label: 'function_score · query plus functions',
-      group: functions,
+      group: advanced,
       description: 'A sum-combined function score adding a popularity factor on top of the query score.',
       payload: {
         value: 2.0841,
@@ -354,7 +355,7 @@
     {
       id: 'fixture-script-score',
       label: 'script_score · painless multiplier',
-      group: functions,
+      group: advanced,
       description: 'script_score multiplying a match-all branch by a Painless expression.',
       payload: {
         value: 1.8,
@@ -373,7 +374,7 @@
     {
       id: 'fixture-response-mixed',
       label: 'response · mixed hits',
-      group: shapes,
+      group: advanced,
       description: 'Four hits: two explained, one without _explanation, one with an unusable _explanation.',
       payload: searchResponse([
         hit('library', 'b-1', 1.5225, { title: 'Search in practice' }, {
@@ -399,7 +400,7 @@
     {
       id: 'fixture-max-of-zero-branch',
       label: 'explain · max of with zero branch',
-      group: shapes,
+      group: advanced,
       description: 'A max of: node where one branch matches nothing and contributes zero.',
       payload: {
         value: 0.6931,
@@ -413,7 +414,7 @@
     {
       id: 'fixture-explanation-map',
       label: 'explain · explanation map',
-      group: shapes,
+      group: advanced,
       description: 'A node that nests children in an `explanation` object instead of a `details` array.',
       payload: {
         description: 'combined score from plugin',
@@ -433,7 +434,7 @@
     {
       id: 'fixture-empty-details',
       label: 'explain · leaf with empty details',
-      group: shapes,
+      group: advanced,
       description: 'A leaf carrying details: [] — the smallest valid explain object.',
       payload: { value: 0, description: 'MatchNoDocsQuery("")', details: [] },
     },
