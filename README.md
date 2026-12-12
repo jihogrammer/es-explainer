@@ -19,6 +19,7 @@ It is **not** a query runner. It never calls your cluster, holds no credentials,
 - **Node table** — path, depth, score, **share of the parent score**, symbolic equation, description, child count. Hover a share to see the child/parent numbers and what the parent operator means.
 - **Tree chart** — the default view: one row per node, indented by depth, bar length = score, colour = share of parent. A flat score bar chart, share, depth and child-count modes are also available.
 - **Equations** — `sum of:` → `+`, `product of:` → `*`, `max of:` → `max(...)`, with `BM25`, `idf`, `tfNorm` leaves carrying their `computed as ...` formulas.
+- **Hit compare** — pick Hit A and Hit B and see each clause's score side by side with `Δ (B − A)`, ordered by how much it moves the score apart. Clauses are matched by field and term, so `title:elasticsearch` lines up across hits even when one hit has clauses the other lacks; a clause found on one side only stays visible with `—` on the other. Works without sideways scrolling down to 375px.
 - **Samples** — quick scenarios (title boost, must vs filter, function_score, multi-hit, partial responses) plus a fixture corpus, each with a note on what it demonstrates.
 
 ## Usage

@@ -154,6 +154,48 @@
             </table>
           </div>
         </article>
+
+        <article class="panel compare-panel">
+          <div class="panel-heading">
+            <div>
+              <h2>Hit Compare</h2>
+              <p id="compare-caption">Pick two explained hits to line their clauses up</p>
+            </div>
+            <div class="compare-picks">
+              <label class="compare-pick">
+                <span>A</span>
+                <select id="compare-a" aria-label="Compare hit A"></select>
+              </label>
+              <label class="compare-pick">
+                <span>B</span>
+                <select id="compare-b" aria-label="Compare hit B"></select>
+              </label>
+            </div>
+          </div>
+          <div class="table-wrap compare-wrap">
+            <table class="compare-table">
+              <colgroup>
+                <col class="compare-col-clause">
+                <col class="compare-col-score">
+                <col class="compare-col-score">
+                <col class="compare-col-score">
+              </colgroup>
+              <thead>
+                <tr>
+                  <th>Clause</th>
+                  <th>Hit A</th>
+                  <th>Hit B</th>
+                  <th>&Delta; (B &minus; A)</th>
+                </tr>
+              </thead>
+              <tbody id="compare-table">
+                <tr>
+                  <td colspan="4" class="empty-cell">Two explained hits will compare here.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </article>
       </section>
     </main>
 
