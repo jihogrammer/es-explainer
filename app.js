@@ -24,6 +24,10 @@
   const sampleDescription = document.getElementById('sample-description');
   const insight = document.getElementById('insight');
   const insightBody = document.getElementById('insight-body');
+  const compareA = document.getElementById('compare-a');
+  const compareB = document.getElementById('compare-b');
+  const compareTable = document.getElementById('compare-table');
+  const compareCaption = document.getElementById('compare-caption');
 
   // Browsers accept far longer URLs, but messengers, mail clients and QR codes
   // do not. Past this length the link is refused and JSON handoff is offered.
@@ -34,10 +38,13 @@
   const buildShareText = normalizer.buildShareText;
   const parseExplainInput = normalizer.parseExplainInput;
   const summarizeExplain = normalizer.summarizeExplain;
+  const compareHits = normalizer.compareHits;
 
   let currentRows = [];
   let currentPayload = null;
   let selectedHitIndex = -1;
+  let compareAIndex = -1;
+  let compareBIndex = -1;
   let debounceId = 0;
   let suppressShareWrite = false;
 
@@ -141,8 +148,7 @@
     insight.title = summary.text;
   }
 
-  function renderHitOverview(payload) {
-    hitTable.innerHTML = '';
+  function renderHitOverview(payload) {    hitTable.innerHTML = '';
 
     if (!payload || !payload.hits.length) {
       overviewCaption.textContent = 'No hits were found in the response';
@@ -471,6 +477,146 @@
     renderHitOverview(currentPayload);
   }
 
+  // ---------------------------------------------------------------------------
+  // Two-hit comparison.
+  // ---------------------------------------------------------------------------
+
+  function explainedHits() {
+    if (!currentPayload) return [];
+    return currentPayload.hits.filter((hit) => hit.hasExplanation);
+  }
+
+  function compareNumber(value) {
+    if (!Number.isFinite(value)) return '-';
+    if (Math.abs(value) >= 1000) return Math.round(value).toLocaleString();
+    return String(Math.round(value * 1000) / 1000);
+  }
+
+  function deltaText(delta) {
+    if (delta === null || delta === undefined || !Number.isFinite(delta)) return '\u2014';
+    if (Math.abs(delta) < 0.0005) return '0';
+    const rounded = Math.round(delta * 1000) / 1000;
+    return `${rounded > 0 ? '+' : '\u2212'}${Math.abs(rounded)}`;
+  }
+
+  function fillComparePicker(select, hits, chosen) {
+    select.innerHTML = '';
+    const placeholder = document.createElement('option');
+    placeholder.value = '';
+    placeholder.textContent = hits.length ? 'Choose a hit' : 'No explained hits';
+    select.appendChild(placeholder);
+
+    hits.forEach((hit) => {
+      const option = document.createElement('option');
+      option.value = String(hit.index);
+      option.textContent = `${hit.indexName} / ${hit.id} \u00b7 ${compareNumber(hit.rootScore)}`;
+      select.appendChild(option);
+    });
+
+    select.disabled = hits.length < 2;
+    select.value = chosen >= 0 ? String(chosen) : '';
+  }
+
+  function compareEmptyRow(text) {
+    compareTable.innerHTML = '';
+    const tr = document.createElement('tr');
+    const td = document.createElement('td');
+    td.colSpan = 4;
+    td.className = 'empty-cell';
+    td.textContent = text;
+    tr.appendChild(td);
+    compareTable.appendChild(tr);
+  }
+
+  function renderCompare() {
+    const hits = explainedHits();
+
+    if (!currentPayload || !hits.length) {
+      compareCaption.textContent = 'Pick two explained hits to line their clauses up';
+      fillComparePicker(compareA, hits, -1);
+      fillComparePicker(compareB, hits, -1);
+      compareEmptyRow('Two explained hits will compare here.');
+      return;
+    }
+
+    if (hits.length < 2) {
+      compareCaption.textContent = 'A comparison needs two explained hits';
+      fillComparePicker(compareA, hits, -1);
+      fillComparePicker(compareB, hits, -1);
+      compareEmptyRow('This response has one explained hit. Add "explain": true to another hit, or open a response with at least two.');
+      return;
+    }
+
+    if (!currentPayload.hits[compareAIndex] || !currentPayload.hits[compareAIndex].hasExplanation) {
+      compareAIndex = hits[0].index;
+    }
+    if (!currentPayload.hits[compareBIndex] || !currentPayload.hits[compareBIndex].hasExplanation) {
+      compareBIndex = (hits.find((hit) => hit.index !== compareAIndex) || hits[1]).index;
+    }
+
+    fillComparePicker(compareA, hits, compareAIndex);
+    fillComparePicker(compareB, hits, compareBIndex);
+
+    const hitA = currentPayload.hits[compareAIndex];
+    const hitB = currentPayload.hits[compareBIndex];
+    const comparison = typeof compareHits === 'function' ? compareHits(hitA, hitB) : null;
+
+    if (!comparison) {
+      compareCaption.textContent = 'These hits cannot be compared';
+      compareEmptyRow('Pick two hits with an explain tree.');
+      return;
+    }
+
+    const sameHit = hitA.index === hitB.index;
+    compareCaption.textContent = sameHit
+      ? `Same hit on both sides: ${hitA.id}. Pick another hit for B to see what differs.`
+      : `${hitA.indexName} / ${hitA.id} vs ${hitB.indexName} / ${hitB.id} \u00b7 ${comparison.rows.length} clause${comparison.rows.length === 1 ? '' : 's'}${comparison.onlyA ? `, ${comparison.onlyA} only in A` : ''}${comparison.onlyB ? `, ${comparison.onlyB} only in B` : ''}`;
+
+    compareTable.innerHTML = '';
+    const fragment = document.createDocumentFragment();
+
+    comparison.rows.forEach((row) => {
+      const tr = document.createElement('tr');
+      tr.className = row.multiplier ? 'is-multiplier' : '';
+
+      const label = document.createElement('td');
+      label.textContent = row.label;
+      if (row.multiplier) label.title = 'A multiplier, not an added score.';
+
+      const a = document.createElement('td');
+      a.textContent = row.a === null ? '\u2014' : compareNumber(row.a);
+
+      const b = document.createElement('td');
+      b.textContent = row.b === null ? '\u2014' : compareNumber(row.b);
+
+      const delta = document.createElement('td');
+      delta.className = 'compare-delta';
+      delta.textContent = deltaText(row.delta);
+      if (row.delta !== null && Number.isFinite(row.delta)) {
+        if (row.delta > 0.0005) delta.classList.add('is-up');
+        else if (row.delta < -0.0005) delta.classList.add('is-down');
+      }
+
+      tr.appendChild(label);
+      tr.appendChild(a);
+      tr.appendChild(b);
+      tr.appendChild(delta);
+      fragment.appendChild(tr);
+    });
+
+    const total = document.createElement('tr');
+    total.className = 'compare-total';
+    total.innerHTML = '<td>Total root score</td><td></td><td></td><td class="compare-delta"></td>';
+    total.children[1].textContent = compareNumber(comparison.total.a);
+    total.children[2].textContent = compareNumber(comparison.total.b);
+    total.children[3].textContent = deltaText(comparison.total.delta);
+    if (comparison.total.delta > 0.0005) total.children[3].classList.add('is-up');
+    else if (comparison.total.delta < -0.0005) total.children[3].classList.add('is-down');
+    fragment.appendChild(total);
+
+    compareTable.appendChild(fragment);
+  }
+
   function selectHit(index) {
     if (!currentPayload || !currentPayload.hits[index]) return;
     selectedHitIndex = index;
@@ -489,6 +635,9 @@
     renderHitOverview(null);
     renderTable([]);
     renderChart([]);
+    compareAIndex = -1;
+    compareBIndex = -1;
+    renderCompare();
   }
 
   function toBase64Url(text) {
@@ -622,6 +771,9 @@
       const summaryText = `Rendered ${payload.hits.length} hit${payload.hits.length === 1 ? '' : 's'} with ${explainedCount} explanation${explainedCount === 1 ? '' : 's'}.`;
       setMessage(noteText ? `${summaryText} (${noteText})` : summaryText, 'ok');
       renderSelectedHit();
+      compareAIndex = -1;
+      compareBIndex = -1;
+      renderCompare();
     } catch (error) {
       inputStatus.textContent = 'Input needs attention';
       if (error && error.name === 'ParseInputError') {
@@ -752,6 +904,20 @@
   });
   window.addEventListener('resize', () => renderChart(currentRows));
   window.addEventListener('hashchange', restoreState);
+
+  compareA.addEventListener('change', () => {
+    const value = Number(compareA.value);
+    if (!Number.isFinite(value) || compareA.value === '') return;
+    compareAIndex = value;
+    renderCompare();
+  });
+
+  compareB.addEventListener('change', () => {
+    const value = Number(compareB.value);
+    if (!Number.isFinite(value) || compareB.value === '') return;
+    compareBIndex = value;
+    renderCompare();
+  });
 
   hitTable.addEventListener('click', (event) => {
     const row = event.target.closest('tr[data-hit-index]');
