@@ -22,6 +22,8 @@
   const includeSource = document.getElementById('include-source');
   const sampleSelect = document.getElementById('sample-select');
   const sampleDescription = document.getElementById('sample-description');
+  const insight = document.getElementById('insight');
+  const insightBody = document.getElementById('insight-body');
 
   // Browsers accept far longer URLs, but messengers, mail clients and QR codes
   // do not. Past this length the link is refused and JSON handoff is offered.
@@ -31,6 +33,7 @@
   const normalizeExplainPayload = normalizer.normalizeExplainPayload;
   const buildShareText = normalizer.buildShareText;
   const parseExplainInput = normalizer.parseExplainInput;
+  const summarizeExplain = normalizer.summarizeExplain;
 
   let currentRows = [];
   let currentPayload = null;
@@ -95,6 +98,47 @@
     rootScore.textContent = '-';
     nodeCount.textContent = '0';
     maxDepth.textContent = '0';
+  }
+
+  /**
+   * The badge is the one-line answer to "what made this hit score?": the clause
+   * that carried it, how many filters contributed nothing, and the multipliers.
+   */
+  function renderInsight(hit) {
+    insightBody.textContent = '';
+
+    if (!hit || !hit.hasExplanation || typeof summarizeExplain !== 'function') {
+      insight.hidden = true;
+      insight.removeAttribute('title');
+      return;
+    }
+
+    const summary = summarizeExplain(hit.normalized);
+    if (!summary || !summary.parts.length) {
+      insight.hidden = true;
+      return;
+    }
+
+    // "no filters" and "no multipliers" are nothing to report: the badge keeps
+    // only what actually shaped the score, so it stays one line.
+    const quiet = new Set(['no 0-score filters', 'no multipliers']);
+    const shown = summary.parts.filter((part, index) => index === 0 || !quiet.has(part));
+
+    shown.forEach((part, index) => {
+      if (index > 0) {
+        const separator = document.createElement('span');
+        separator.className = 'insight__sep';
+        separator.textContent = ' \u00b7 ';
+        insightBody.appendChild(separator);
+      }
+      const span = document.createElement('span');
+      span.className = index === 0 ? 'insight__main' : 'insight__meta';
+      span.textContent = part;
+      insightBody.appendChild(span);
+    });
+
+    insight.hidden = false;
+    insight.title = summary.text;
   }
 
   function renderHitOverview(payload) {
@@ -408,6 +452,7 @@
     if (!hit || !hit.hasExplanation) {
       currentRows = [];
       clearSummary();
+      renderInsight(null);
       nodeCaption.textContent = hit ? 'Selected hit does not include _explanation' : 'Select an explained hit to inspect its tree';
       nodeEquation.textContent = '';
       renderTable([]);
@@ -420,6 +465,7 @@
     nodeCaption.textContent = `Preorder traversal for ${hit.indexName} / ${hit.id}`;
     nodeEquation.textContent = hit.normalized.rootEquation || '';
     renderSummary(hit.normalized);
+    renderInsight(hit);
     renderTable(currentRows);
     renderChart(currentRows);
     renderHitOverview(currentPayload);
@@ -439,6 +485,7 @@
     nodeCaption.textContent = 'Select an explained hit to inspect its tree';
     nodeEquation.textContent = '';
     clearSummary();
+    renderInsight(null);
     renderHitOverview(null);
     renderTable([]);
     renderChart([]);

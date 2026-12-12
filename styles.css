@@ -321,6 +321,59 @@ button:focus-visible {
   gap: 16px;
 }
 
+/* The one-line answer to "what made this hit score?", above the panels. */
+.insight {
+  margin-bottom: 16px;
+}
+.insight[hidden] {
+  display: none;
+}
+
+.insight__badge {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 9px;
+  margin: 0;
+  padding: 9px 12px;
+  border: 1px solid #bfe3dc;
+  border-radius: 8px;
+  background: #edf9f6;
+  color: #0f5f58;
+  font-size: 0.9rem;
+  line-height: 1.4;
+}
+
+.insight__tag {
+  flex: 0 0 auto;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #ffffff;
+  font-size: 0.68rem;
+  font-weight: 750;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.insight__body {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.insight__main {
+  font-weight: 700;
+  color: #0b4a45;
+}
+
+.insight__sep {
+  color: #6ba39c;
+}
+
+.insight__meta {
+  color: #3f7a73;
+}
+
 .chart-wrap {
   position: relative;
   min-height: 340px;

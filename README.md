@@ -15,6 +15,7 @@ It is **not** a query runner. It never calls your cluster, holds no credentials,
 ## What it shows
 
 - **Hit overview** — every hit with its score, explained score, node count, and max depth; pick one to inspect.
+- **Cause summary** — a one-line badge above the results naming the clause that carried the hit (`BM25 · title — 88.6% of 8.884`), how many filters scored 0, and the multipliers applied (`boost · title ×3`). It stays quiet about what did not happen: no filters and no multipliers are left out.
 - **Node table** — path, depth, score, **share of the parent score**, symbolic equation, description, child count. Hover a share to see the child/parent numbers and what the parent operator means.
 - **Tree chart** — the default view: one row per node, indented by depth, bar length = score, colour = share of parent. A flat score bar chart, share, depth and child-count modes are also available.
 - **Equations** — `sum of:` → `+`, `product of:` → `*`, `max of:` → `max(...)`, with `BM25`, `idf`, `tfNorm` leaves carrying their `computed as ...` formulas.
