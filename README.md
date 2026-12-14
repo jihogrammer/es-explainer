@@ -20,6 +20,7 @@ It is **not** a query runner. It never calls your cluster, holds no credentials,
 - **Tree chart** — the default view: one row per node, indented by depth, bar length = score, colour = share of parent. A flat score bar chart, share, depth and child-count modes are also available.
 - **Equations** — `sum of:` → `+`, `product of:` → `*`, `max of:` → `max(...)`, with `BM25`, `idf`, `tfNorm` leaves carrying their `computed as ...` formulas.
 - **Boost simulator** — one slider per field in the response. Move it and every hit's score and rank recompute from the explain trees already on the page, with the original score kept next to the simulated one. A boost-only change does not move idf or tfNorm, so the recomputed scores are exact, not estimates; the one limit is that only documents already in the response can be re-ranked, so nothing outside it can enter. Hits containing `function_score`, `script_score`, or `dis_max`, and hits without an explanation, are marked † because their simulated scores are approximate.
+- **Clause heatmap** — every hit as a row, every clause as a column, matched across hits by field and term. Colour is scaled to the largest clause score in the response (square-root scaled, so mid-sized contributions stay distinguishable), and each cell also prints its score and share of the hit total, so the pattern never rests on colour alone: a dark title column over the top hits fading into a body column below is visible at a glance. Absent clauses show `—`, zero-score filter clauses are omitted and counted, and past eight clauses the smaller ones fold into an **Other** column. The heatmap follows the boost simulator — drag a slider and cell values, colours, and row order move with the simulated ranking — and clicking a row selects that hit everywhere else.
 - **Hit compare** — pick Hit A and Hit B and see each clause's score side by side with `Δ (B − A)`, ordered by how much it moves the score apart. Clauses are matched by field and term, so `title:elasticsearch` lines up across hits even when one hit has clauses the other lacks; a clause found on one side only stays visible with `—` on the other. Works without sideways scrolling down to 375px.
 - **Samples** — quick scenarios (title boost, must vs filter, function_score, multi-hit, partial responses) plus a fixture corpus, each with a note on what it demonstrates.
 
@@ -29,6 +30,7 @@ It is **not** a query runner. It never calls your cluster, holds no credentials,
 2. Paste it into **Search Response JSON**, or pick a sample from the **Sample** menu to explore first.
 3. Select a hit in **Hit Overview** to see its tree, share columns, and equations.
 4. Drag a field slider in **Boost Simulator** to see how scores and ranks would move if that field's boost changed, without running the query again. **Reset boosts** returns to the response as pasted.
+5. Read the **Clause Heatmap** for the pattern across hits: which clause carries the top of the ranking, and where it gives way to another. Click a row to inspect that hit.
 
 Pastes do not need to be clean JSON. The reader accepts:
 
@@ -61,7 +63,7 @@ python3 -m http.server 8000   # or open index.html directly
 
 ## Tests
 
-The normalizer, the sample registry, the contribution maths, the boost simulation, and the share-payload shaping are covered by Node's built-in test runner (Node 20+):
+The normalizer, the sample registry, the contribution maths, the boost simulation, the clause heatmap, and the share-payload shaping are covered by Node's built-in test runner (Node 20+):
 
 ```bash
 node --test
@@ -73,7 +75,8 @@ node --test
 index.html              page shell; loads the scripts below in order
 app.js                  DOM: tables, tree chart, samples, share state
 lib/normalizeExplain.js single source of truth for normalization, equations,
-                        contribution shares, boost simulation, and share payload shaping
+                        contribution shares, boost simulation, clause heatmap data,
+                        and share payload shaping
 src/examples.js         curated samples
 src/scenarios.js        quick scenarios (the first one is the starter sample)
 src/fixtures.js         larger fixture corpus

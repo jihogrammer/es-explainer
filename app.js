@@ -32,6 +32,11 @@
   const simulatorFields = document.getElementById('simulator-fields');
   const simulatorReset = document.getElementById('simulator-reset');
   const simulatorApprox = document.getElementById('simulator-approx');
+  const heatmapPanel = document.getElementById('heatmap-panel');
+  const heatmapCaption = document.getElementById('heatmap-caption');
+  const heatmapHead = document.getElementById('heatmap-head');
+  const heatmapBody = document.getElementById('heatmap-body');
+  const heatmapLegendText = document.getElementById('heatmap-legend-text');
 
   // Browsers accept far longer URLs, but messengers, mail clients and QR codes
   // do not. Past this length the link is refused and JSON handoff is offered.
@@ -45,6 +50,7 @@
   const compareHits = normalizer.compareHits;
   const collectBoostFields = normalizer.collectBoostFields;
   const simulateBoost = normalizer.simulateBoost;
+  const buildClauseHeatmap = normalizer.buildClauseHeatmap;
 
   let currentRows = [];
   let currentPayload = null;
@@ -398,6 +404,165 @@
     hitTable.appendChild(fragment);
   }
 
+  // ---------------------------------------------------------------------------
+  // Clause heatmap.
+  //
+  // Rows are hits in simulated rank order, columns are clauses matched across
+  // hits. Colour intensity comes from the lib (largest displayed cell,
+  // square-root scaled); the score and the share of the hit total are printed
+  // in every cell so the pattern never rests on colour alone.
+  // ---------------------------------------------------------------------------
+
+  function heatmapShareLabel(share) {
+    if (share === null || share === undefined || !Number.isFinite(share)) return '';
+    const percent = Math.round(share * 1000) / 10;
+    return `${percent}% of hit`;
+  }
+
+  function renderHeatmap() {
+    if (!currentPayload || !currentPayload.hits.length
+      || typeof buildClauseHeatmap !== 'function') {
+      heatmapPanel.hidden = true;
+      heatmapHead.innerHTML = '';
+      heatmapBody.innerHTML = '';
+      return;
+    }
+
+    const heatmap = buildClauseHeatmap(currentPayload, simulation);
+    const active = simulationActive();
+    heatmapPanel.hidden = false;
+
+    const notes = [];
+    if (heatmap.hiddenHitCount) {
+      notes.push(`top ${heatmap.rows.length} of ${heatmap.totalHitCount} hits`);
+    }
+    if (heatmap.hiddenClauseCount) {
+      notes.push(`${heatmap.hiddenClauseCount} smaller clause${heatmap.hiddenClauseCount === 1 ? '' : 's'} folded into Other`);
+    }
+    if (heatmap.omittedZeroClauseCount) {
+      notes.push(`${heatmap.omittedZeroClauseCount} zero-score clause${heatmap.omittedZeroClauseCount === 1 ? '' : 's'} omitted`);
+    }
+    heatmapCaption.textContent = heatmap.columns.length
+      ? `${heatmap.rows.length} hit${heatmap.rows.length === 1 ? '' : 's'} \u00d7 ${heatmap.totalClauseCount} clause${heatmap.totalClauseCount === 1 ? '' : 's'}${active ? ', in simulated order' : ''}${notes.length ? ` \u00b7 ${notes.join(' \u00b7 ')}` : ''}`
+      : 'No explained clauses to line up in this response';
+    heatmapLegendText.textContent = heatmap.columns.length
+      ? `Colour is scaled to the largest clause score shown (${compareNumber(heatmap.maxCellMagnitude)}); each cell also shows its score and share of the hit total. \u2014 means the clause is absent from that hit.${active ? ' Values follow the boost simulator.' : ''}`
+      : 'Hits without an explanation keep their row, with no clause cells to colour.';
+
+    heatmapHead.innerHTML = '';
+    const headRow = document.createElement('tr');
+    ['Hit', 'Total'].forEach((label) => {
+      const th = document.createElement('th');
+      th.scope = 'col';
+      th.textContent = label;
+      headRow.appendChild(th);
+    });
+    heatmap.columns.forEach((column) => {
+      const th = document.createElement('th');
+      th.scope = 'col';
+      th.textContent = column.label;
+      th.title = column.other
+        ? 'Smaller clauses folded together so the table stays readable.'
+        : `Present in ${column.hitCount} hit${column.hitCount === 1 ? '' : 's'}; total ${compareNumber(column.totalScore)} across the response.`;
+      headRow.appendChild(th);
+    });
+    heatmapHead.appendChild(headRow);
+
+    heatmapBody.innerHTML = '';
+    if (!heatmap.columns.length) {
+      const tr = document.createElement('tr');
+      const td = document.createElement('td');
+      td.colSpan = 2;
+      td.className = 'empty-cell heatmap-empty';
+      td.textContent = 'No clause columns to show for this response: its hits carry no explained clauses, or every clause scores zero.';
+      tr.appendChild(td);
+      heatmapBody.appendChild(tr);
+      return;
+    }
+
+    const fragment = document.createDocumentFragment();
+    heatmap.rows.forEach((row) => {
+      const tr = document.createElement('tr');
+      tr.dataset.hitIndex = String(row.index);
+      tr.tabIndex = 0;
+      tr.setAttribute('aria-selected', row.index === selectedHitIndex ? 'true' : 'false');
+      if (row.index === selectedHitIndex) tr.classList.add('is-selected');
+      if (!row.hasExplanation) tr.classList.add('is-muted');
+
+      const hitCell = document.createElement('th');
+      hitCell.scope = 'row';
+      hitCell.className = 'heatmap-hit';
+      const rank = document.createElement('span');
+      rank.className = 'heatmap-hit__rank';
+      rank.textContent = row.simulatedRank ? `#${row.simulatedRank}` : '-';
+      if (active && row.rankDelta) {
+        const move = document.createElement('span');
+        move.className = row.rankDelta > 0 ? 'rank-move is-up' : 'rank-move is-down';
+        move.textContent = ` ${row.rankDelta > 0 ? '\u25b2' : '\u25bc'}${Math.abs(row.rankDelta)}`;
+        rank.appendChild(move);
+      }
+      const id = document.createElement('span');
+      id.className = 'heatmap-hit__id';
+      id.textContent = row.id + (row.approximate ? ' \u2020' : '');
+      const index = document.createElement('span');
+      index.className = 'heatmap-hit__index';
+      index.textContent = row.indexName;
+      hitCell.appendChild(rank);
+      hitCell.appendChild(id);
+      hitCell.appendChild(index);
+      if (row.approximate) {
+        hitCell.title = 'Approximate: this hit contains function_score, script_score, dis_max, or no explanation.';
+      }
+      tr.appendChild(hitCell);
+
+      const total = document.createElement('td');
+      total.className = 'heatmap-total';
+      total.textContent = row.totalScore === null ? '-' : compareNumber(row.totalScore);
+      if (active && row.originalScore !== null
+        && Math.abs(row.totalScore - row.originalScore) > 0.0005) {
+        const was = document.createElement('span');
+        was.className = 'heatmap-total__was';
+        was.textContent = `was ${compareNumber(row.originalScore)}`;
+        total.appendChild(was);
+      }
+      tr.appendChild(total);
+
+      row.cells.forEach((cell, columnIndex) => {
+        const td = document.createElement('td');
+        td.className = 'heatmap-cell';
+        if (!cell.present) {
+          td.classList.add('is-absent');
+          td.textContent = '\u2014';
+          td.title = `${heatmap.columns[columnIndex].label} is absent from ${row.id}.`;
+        } else {
+          // Lightness runs 92% (faint) to 38% (strongest). The range stops
+          // there so dark text keeps at least 4.5:1 contrast on every cell,
+          // including the darkest one; white text would fail in the middle
+          // of the scale.
+          const lightness = 92 - cell.intensity * 54;
+          td.style.backgroundColor = `hsl(174 62% ${lightness}%)`;
+          td.style.color = '#17202a';
+          const score = document.createElement('span');
+          score.className = 'heatmap-cell__score';
+          score.textContent = compareNumber(cell.score);
+          td.appendChild(score);
+          const shareLabel = heatmapShareLabel(cell.share);
+          if (shareLabel) {
+            const share = document.createElement('span');
+            share.className = 'heatmap-cell__share';
+            share.textContent = shareLabel;
+            td.appendChild(share);
+          }
+          td.title = `${heatmap.columns[columnIndex].label} on ${row.id}: ${compareNumber(cell.score)}${shareLabel ? `, ${shareLabel}` : ''}${cell.count > 1 ? `, from ${cell.count} clauses` : ''}.`;
+        }
+        tr.appendChild(td);
+      });
+
+      fragment.appendChild(tr);
+    });
+    heatmapBody.appendChild(fragment);
+  }
+
   function renderTable(rows) {
     nodeTable.innerHTML = '';
 
@@ -677,6 +842,7 @@
       renderTable([]);
       renderChart([]);
       renderHitOverview(currentPayload);
+      renderHeatmap();
       return;
     }
 
@@ -690,6 +856,7 @@
     renderTable(currentRows);
     renderChart(currentRows);
     renderHitOverview(currentPayload);
+    renderHeatmap();
   }
 
   // ---------------------------------------------------------------------------
@@ -859,6 +1026,7 @@
     simulatorFields.innerHTML = '';
     simulatorPanel.hidden = true;
     simulatorReset.disabled = true;
+    renderHeatmap();
   }
 
   function toBase64Url(text) {
@@ -1156,6 +1324,19 @@
   });
 
   hitTable.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter' && event.key !== ' ') return;
+    const row = event.target.closest('tr[data-hit-index]');
+    if (!row) return;
+    event.preventDefault();
+    selectHit(Number(row.dataset.hitIndex));
+  });
+
+  heatmapBody.addEventListener('click', (event) => {
+    const row = event.target.closest('tr[data-hit-index]');
+    if (row) selectHit(Number(row.dataset.hitIndex));
+  });
+
+  heatmapBody.addEventListener('keydown', (event) => {
     if (event.key !== 'Enter' && event.key !== ' ') return;
     const row = event.target.closest('tr[data-hit-index]');
     if (!row) return;
