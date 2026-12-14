@@ -167,7 +167,7 @@
       label: 'Title boost (title^3) vs body matches',
       group,
       description:
-        'One query, three hits: a boosted title match, a title-only match, and a body-only match. The BM25 * boost row and the score chart show why the 3x on title wins. Try the Boost Simulator below: drag the title slider down toward 0 and watch the body-only hit climb, or push it up and see the title-only hit close the gap. The Clause Heatmap shows the same story as a pattern: a dark title column over the top hits, body alone at the bottom.',
+        'One query, three hits: a boosted title match, a title-only match, and a body-only match. The BM25 * boost row and the score chart show why the 3x on title wins. Try the Boost Simulator below: drag the title slider down toward 0 and watch the body-only hit climb, or push it up and see the title-only hit close the gap. The Clause Heatmap shows the same story as a pattern: a dark title column over the top hits, body alone at the bottom. In the Icicle chart the boosted title clause is the widest cell under the root; click it to drill into its BM25 and boost parts.',
       payload: searchResponse([
         hit(
           'articles',
