@@ -125,6 +125,25 @@
           </div>
         </article>
 
+        <article class="panel heatmap-panel" id="heatmap-panel" hidden>
+          <div class="panel-heading">
+            <div>
+              <h2>Clause Heatmap</h2>
+              <p id="heatmap-caption">Every hit against every clause, darkest where a clause contributed most</p>
+            </div>
+          </div>
+          <div class="table-wrap heatmap-wrap">
+            <table class="heatmap-table" id="heatmap-table" aria-describedby="heatmap-caption heatmap-legend">
+              <thead id="heatmap-head"></thead>
+              <tbody id="heatmap-body"></tbody>
+            </table>
+          </div>
+          <p class="heatmap-legend" id="heatmap-legend">
+            <span class="heatmap-legend__scale" aria-hidden="true"></span>
+            <span id="heatmap-legend-text">Colour is scaled to the largest clause score in this response; each cell also shows its score and share of the hit total. &mdash; means the clause is absent from that hit.</span>
+          </p>
+        </article>
+
         <article class="panel chart-panel">
           <div class="panel-heading">
             <div>

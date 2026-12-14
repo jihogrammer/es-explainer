@@ -664,6 +664,174 @@ td:nth-child(3) {
   font-weight: 700;
 }
 
+/* Clause heatmap: hits down the side, clauses across the top. The table
+   scrolls sideways on narrow screens; the hit column stays pinned so a row
+   never loses its label while scrolling. */
+.heatmap-panel[hidden] {
+  display: none;
+}
+
+.heatmap-wrap {
+  max-height: 560px;
+}
+
+.heatmap-table {
+  min-width: 560px;
+  border-collapse: separate;
+  border-spacing: 0;
+}
+
+.heatmap-table th,
+.heatmap-table td {
+  border-bottom: 1px solid var(--line);
+  border-right: 1px solid var(--line);
+}
+
+.heatmap-table thead th {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  vertical-align: bottom;
+}
+
+.heatmap-table th:first-child,
+.heatmap-table td:first-child {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  min-width: 168px;
+  max-width: 220px;
+  background: var(--surface);
+  box-shadow: 1px 0 0 var(--line);
+}
+
+.heatmap-table thead th:first-child {
+  z-index: 3;
+  background: #eef3f8;
+}
+
+.heatmap-table tbody tr[data-hit-index] {
+  cursor: pointer;
+}
+
+.heatmap-table tbody tr[data-hit-index]:hover .heatmap-hit,
+.heatmap-table tbody tr[data-hit-index]:focus-visible .heatmap-hit {
+  background: #f4fbfa;
+}
+
+.heatmap-table tbody tr[data-hit-index]:focus-visible {
+  outline: 3px solid rgba(15, 118, 110, 0.35);
+  outline-offset: -3px;
+}
+
+.heatmap-table tbody tr.is-selected .heatmap-hit {
+  background: #e6f5f2;
+  box-shadow: inset 4px 0 0 var(--accent), 1px 0 0 var(--line);
+}
+
+.heatmap-table tbody tr.is-muted .heatmap-hit {
+  color: var(--muted);
+}
+
+.heatmap-hit {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 1px 8px;
+  align-items: baseline;
+  text-align: left;
+  text-transform: none;
+}
+
+.heatmap-hit__rank {
+  grid-row: span 2;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.heatmap-hit__id {
+  font-size: 0.9rem;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.heatmap-hit__index {
+  color: var(--muted);
+  font-size: 0.76rem;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.heatmap-total {
+  min-width: 84px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  background: var(--surface-muted);
+}
+
+.heatmap-total__was {
+  display: block;
+  color: var(--muted);
+  font-size: 0.76rem;
+  font-weight: 500;
+}
+
+.heatmap-cell {
+  min-width: 112px;
+  text-align: right;
+  vertical-align: middle;
+  font-variant-numeric: tabular-nums;
+}
+
+.heatmap-cell__score {
+  display: block;
+  font-weight: 700;
+}
+
+.heatmap-cell__share {
+  display: block;
+  font-size: 0.76rem;
+  opacity: 0.82;
+}
+
+.heatmap-cell.is-absent {
+  background: repeating-linear-gradient(
+    -45deg,
+    var(--surface) 0,
+    var(--surface) 6px,
+    var(--surface-muted) 6px,
+    var(--surface-muted) 12px
+  );
+  color: var(--muted);
+  text-align: center;
+}
+
+.heatmap-empty {
+  height: 120px;
+}
+
+.heatmap-legend {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 16px;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+
+.heatmap-legend__scale {
+  flex: 0 0 120px;
+  height: 12px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: linear-gradient(
+    to right,
+    hsl(174 62% 92%),
+    hsl(174 62% 65%),
+    hsl(174 62% 38%)
+  );
+}
+
 .share-cell {
   display: grid;
   grid-template-columns: 52px auto;
@@ -774,6 +942,10 @@ td:nth-child(3) {
   .simulator-panel {
     grid-column: 1 / -1;
   }
+
+  .heatmap-panel {
+    grid-column: 1 / -1;
+  }
 }
 
 @media (max-width: 680px) {
@@ -825,6 +997,30 @@ td:nth-child(3) {
 
   .node-table {
     min-width: 560px;
+  }
+
+  .heatmap-table {
+    min-width: 520px;
+    font-size: 0.82rem;
+  }
+
+  .heatmap-table th:first-child,
+  .heatmap-table td:first-child {
+    min-width: 132px;
+    max-width: 160px;
+  }
+
+  .heatmap-cell {
+    min-width: 96px;
+  }
+
+  .heatmap-legend {
+    align-items: start;
+  }
+
+  .heatmap-legend__scale {
+    flex-basis: 72px;
+    margin-top: 3px;
   }
 
   .compare-pick select {
