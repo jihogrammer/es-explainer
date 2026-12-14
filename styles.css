@@ -258,6 +258,7 @@ p {
 
 #explain-input:focus,
 .share input:focus,
+.simulator-field input:focus,
 select:focus,
 button:focus-visible {
   outline: 3px solid rgba(15, 118, 110, 0.22);
@@ -449,7 +450,7 @@ td:nth-child(3) {
 }
 
 .hit-table {
-  min-width: 620px;
+  min-width: 760px;
 }
 
 .hit-table td:nth-child(4),
@@ -497,6 +498,89 @@ td:nth-child(3) {
 
 .hit-table tbody tr.is-muted {
   color: var(--muted);
+}
+
+
+/* Boost simulator: one slider row per field, above the hit overview. */
+.simulator-panel[hidden] {
+  display: none;
+}
+
+.simulator-body {
+  padding: 16px;
+}
+
+.simulator-fields {
+  display: grid;
+  gap: 12px;
+}
+
+.simulator-field {
+  display: grid;
+  grid-template-columns: minmax(150px, 260px) minmax(0, 1fr) 84px;
+  gap: 12px;
+  align-items: center;
+}
+
+.simulator-field__label {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+}
+
+.simulator-field__name {
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.simulator-field__meta {
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+
+.simulator-field input[type="range"] {
+  width: 100%;
+  min-width: 0;
+  accent-color: var(--accent);
+}
+
+.simulator-field input[type="number"] {
+  width: 100%;
+  min-height: 38px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  padding: 0 8px;
+  background: var(--surface);
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.simulator-note {
+  margin-top: 12px;
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+
+.rank-cell,
+.simulated-cell {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.rank-move.is-up,
+.simulated-delta.is-up {
+  color: var(--ok);
+  font-weight: 700;
+}
+
+.rank-move.is-down,
+.simulated-delta.is-down {
+  color: var(--danger);
+  font-weight: 700;
+}
+
+.simulated-delta {
+  font-size: 0.82em;
 }
 
 /* Two-hit comparison: four narrow columns, so the table may never wider than
@@ -686,6 +770,10 @@ td:nth-child(3) {
   .compare-panel {
     grid-column: 1 / -1;
   }
+
+  .simulator-panel {
+    grid-column: 1 / -1;
+  }
 }
 
 @media (max-width: 680px) {
@@ -724,7 +812,15 @@ td:nth-child(3) {
   }
 
   .hit-table {
-    min-width: 560px;
+    min-width: 640px;
+  }
+
+  .simulator-field {
+    grid-template-columns: minmax(0, 1fr) 76px;
+  }
+
+  .simulator-field__label {
+    grid-column: 1 / -1;
   }
 
   .node-table {

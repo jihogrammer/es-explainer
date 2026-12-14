@@ -76,6 +76,24 @@
       </section>
 
       <section class="results" aria-label="Visualizations">
+        <article class="panel simulator-panel" id="simulator-panel" hidden>
+          <div class="panel-heading">
+            <div>
+              <h2>Boost Simulator</h2>
+              <p id="simulator-caption">Move a field boost and watch scores and ranks recompute from the explain trees already in this response.</p>
+            </div>
+            <button id="simulator-reset" type="button" class="secondary" disabled>Reset boosts</button>
+          </div>
+          <div class="simulator-body">
+            <div id="simulator-fields" class="simulator-fields"></div>
+            <p class="simulator-note">
+              Re-ranks only the documents included in this response; documents outside it cannot enter.
+              Boost-only changes recompute exactly from the explain tree &mdash; idf and tfNorm do not move.
+              <span id="simulator-approx" hidden>Hits marked &dagger; contain function_score, script_score, dis_max, or no explanation, so their simulated scores are approximate.</span>
+            </p>
+          </div>
+        </article>
+
         <article class="panel overview-panel">
           <div class="panel-heading">
             <div>
@@ -87,10 +105,12 @@
             <table class="hit-table">
               <thead>
                 <tr>
+                  <th>Rank</th>
                   <th>_index</th>
                   <th>_id</th>
                   <th>_score</th>
                   <th>Root score</th>
+                  <th>Simulated</th>
                   <th>Nodes</th>
                   <th>Max depth</th>
                   <th>Root description</th>
@@ -98,7 +118,7 @@
               </thead>
               <tbody id="hit-table">
                 <tr>
-                  <td colspan="7" class="empty-cell">Valid search response data will render here.</td>
+                  <td colspan="9" class="empty-cell">Valid search response data will render here.</td>
                 </tr>
               </tbody>
             </table>

@@ -28,6 +28,10 @@
   const compareB = document.getElementById('compare-b');
   const compareTable = document.getElementById('compare-table');
   const compareCaption = document.getElementById('compare-caption');
+  const simulatorPanel = document.getElementById('simulator-panel');
+  const simulatorFields = document.getElementById('simulator-fields');
+  const simulatorReset = document.getElementById('simulator-reset');
+  const simulatorApprox = document.getElementById('simulator-approx');
 
   // Browsers accept far longer URLs, but messengers, mail clients and QR codes
   // do not. Past this length the link is refused and JSON handoff is offered.
@@ -39,12 +43,17 @@
   const parseExplainInput = normalizer.parseExplainInput;
   const summarizeExplain = normalizer.summarizeExplain;
   const compareHits = normalizer.compareHits;
+  const collectBoostFields = normalizer.collectBoostFields;
+  const simulateBoost = normalizer.simulateBoost;
 
   let currentRows = [];
   let currentPayload = null;
   let selectedHitIndex = -1;
   let compareAIndex = -1;
   let compareBIndex = -1;
+  let boostFields = [];
+  let boostValues = {};
+  let simulation = null;
   let debounceId = 0;
   let suppressShareWrite = false;
 
@@ -95,8 +104,158 @@
     return { raw: parsed.raw, notes: parsed.notes };
   }
 
-  function renderSummary(normalized) {
-    rootScore.textContent = numberLabel(normalized.score);
+
+  // ---------------------------------------------------------------------------
+  // Boost simulator.
+  //
+  // Sliders hold absolute boost values; the lib works in multipliers
+  // (new / current), so a field whose hits disagree about the current boost
+  // still scales every clause by the same ratio.
+  // ---------------------------------------------------------------------------
+
+  function boostLabel(value) {
+    if (!Number.isFinite(value)) return '-';
+    return String(Math.round(value * 100) / 100);
+  }
+
+  function boostMultipliers() {
+    const multipliers = {};
+    boostFields.forEach((entry) => {
+      const selected = boostValues[entry.field];
+      multipliers[entry.field] = entry.currentBoost !== 0 && Number.isFinite(selected)
+        ? selected / entry.currentBoost
+        : 1;
+    });
+    return multipliers;
+  }
+
+  function simulationActive() {
+    return boostFields.some(
+      (entry) => Math.abs((boostValues[entry.field] ?? entry.currentBoost) - entry.currentBoost) > 1e-9
+    );
+  }
+
+  function simulationFor(hitIndex) {
+    if (!simulation) return null;
+    return simulation.find((row) => row.index === hitIndex) || null;
+  }
+
+  function refreshSimulation() {
+    simulation = currentPayload && typeof simulateBoost === 'function'
+      ? simulateBoost(currentPayload, boostMultipliers())
+      : null;
+    simulatorReset.disabled = !simulationActive();
+    simulatorApprox.hidden = !(simulation && simulation.some((row) => row.approximate));
+  }
+
+  function buildSimulatorControls() {
+    simulatorFields.innerHTML = '';
+    simulatorPanel.hidden = !boostFields.length;
+    if (!boostFields.length) return;
+
+    boostFields.forEach((entry) => {
+      const row = document.createElement('div');
+      row.className = 'simulator-field';
+
+      const label = document.createElement('div');
+      label.className = 'simulator-field__label';
+      const name = document.createElement('span');
+      name.className = 'simulator-field__name';
+      name.textContent = entry.field;
+      const meta = document.createElement('span');
+      meta.className = 'simulator-field__meta';
+      meta.textContent = entry.varied
+        ? `boosts vary (${entry.boostValues.map(boostLabel).join(', ')}); slider baseline \u00d7${boostLabel(entry.currentBoost)} \u00b7 in ${entry.hitCount} hit${entry.hitCount === 1 ? '' : 's'}`
+        : `now \u00d7${boostLabel(entry.currentBoost)} \u00b7 in ${entry.hitCount} hit${entry.hitCount === 1 ? '' : 's'}`;
+      label.appendChild(name);
+      label.appendChild(meta);
+
+      const max = Math.max(10, Math.ceil(entry.currentBoost));
+      const range = document.createElement('input');
+      range.type = 'range';
+      range.min = '0';
+      range.max = String(max);
+      range.step = '0.1';
+      range.value = String(boostValues[entry.field]);
+      range.dataset.field = entry.field;
+      range.setAttribute('aria-label', `${entry.field} boost`);
+
+      const number = document.createElement('input');
+      number.type = 'number';
+      number.min = '0';
+      number.max = String(max);
+      number.step = '0.1';
+      number.value = boostLabel(boostValues[entry.field]);
+      number.dataset.field = entry.field;
+      number.setAttribute('aria-label', `${entry.field} boost value`);
+
+      const syncFrom = (source, other) => {
+        const value = Number(source.value);
+        if (!Number.isFinite(value)) return;
+        const clamped = Math.min(max, Math.max(0, value));
+        boostValues[entry.field] = clamped;
+        other.value = source === range ? boostLabel(clamped) : String(clamped);
+        refreshSimulation();
+        renderSelectedHit();
+      };
+      range.addEventListener('input', () => syncFrom(range, number));
+      number.addEventListener('input', () => syncFrom(number, range));
+
+      row.appendChild(label);
+      row.appendChild(range);
+      row.appendChild(number);
+      simulatorFields.appendChild(row);
+    });
+  }
+
+  function setupSimulator(payload) {
+    boostFields = payload && typeof collectBoostFields === 'function'
+      ? collectBoostFields(payload)
+      : [];
+    boostValues = {};
+    boostFields.forEach((entry) => {
+      boostValues[entry.field] = entry.currentBoost;
+    });
+    buildSimulatorControls();
+    refreshSimulation();
+  }
+
+  /**
+   * Rows for the node table and chart with simulated scores applied. The
+   * original score rides along so the table can show both, and shares are
+   * recomputed against the simulated parent score.
+   */
+  function displayRows(hit) {
+    const result = simulationFor(hit.index);
+    if (!result || !simulationActive()) return hit.normalized.rows;
+    return hit.normalized.rows.map((row) => {
+      const simulated = result.nodeScores[row.path];
+      const parentPath = row.path.includes('.')
+        ? row.path.slice(0, row.path.lastIndexOf('.'))
+        : row.path === '' ? null : '';
+      const parentSimulated = parentPath === null ? null : result.nodeScores[parentPath];
+      const score = Number.isFinite(simulated) ? simulated : row.score;
+      const share = parentSimulated
+        ? score / parentSimulated
+        : row.path === '' ? 1 : null;
+      return {
+        ...row,
+        score,
+        originalScore: row.score,
+        parentScore: parentSimulated === null || parentSimulated === undefined
+          ? row.parentScore
+          : parentSimulated,
+        share,
+        sharePercent: share === null ? null : Math.round(share * 1000) / 10,
+      };
+    });
+  }
+
+  function renderSummary(normalized, hit) {
+    const result = hit ? simulationFor(hit.index) : null;
+    rootScore.textContent = result && simulationActive()
+      ? `${compareNumber(result.simulatedScore)} (was ${compareNumber(result.originalScore)})`
+      : numberLabel(normalized.score);
     nodeCount.textContent = String(normalized.rows.length);
     maxDepth.textContent = String(normalized.maxDepth);
   }
@@ -148,18 +307,32 @@
     insight.title = summary.text;
   }
 
-  function renderHitOverview(payload) {    hitTable.innerHTML = '';
+  function renderHitOverview(payload) {
+    hitTable.innerHTML = '';
 
     if (!payload || !payload.hits.length) {
       overviewCaption.textContent = 'No hits were found in the response';
-      hitTable.innerHTML = '<tr><td colspan="7" class="empty-cell">No hits were found in the response.</td></tr>';
+      hitTable.innerHTML = '<tr><td colspan="9" class="empty-cell">No hits were found in the response.</td></tr>';
       return;
     }
 
-    overviewCaption.textContent = `${payload.hits.length} hit${payload.hits.length === 1 ? '' : 's'} parsed from the response`;
+    const active = simulationActive();
+    overviewCaption.textContent = active
+      ? `${payload.hits.length} hit${payload.hits.length === 1 ? '' : 's'} in simulated order; ranks move against the original scores`
+      : `${payload.hits.length} hit${payload.hits.length === 1 ? '' : 's'} parsed from the response`;
+
+    const ordered = active && simulation
+      ? payload.hits.slice().sort((a, b) => {
+        const left = simulationFor(a.index);
+        const right = simulationFor(b.index);
+        return (left ? left.simulatedRank : 0) - (right ? right.simulatedRank : 0);
+      })
+      : payload.hits;
+
     const fragment = document.createDocumentFragment();
 
-    payload.hits.forEach((hit) => {
+    ordered.forEach((hit) => {
+      const result = simulationFor(hit.index);
       const tr = document.createElement('tr');
       tr.className = hit.index === selectedHitIndex ? 'is-selected' : '';
       tr.tabIndex = 0;
@@ -168,21 +341,55 @@
       if (!hit.hasExplanation) tr.classList.add('is-muted');
 
       tr.innerHTML = `
+        <td class="rank-cell"></td>
         <td></td>
         <td></td>
         <td></td>
         <td></td>
+        <td class="simulated-cell"></td>
         <td></td>
         <td></td>
         <td class="description"></td>
       `;
-      tr.children[0].textContent = hit.indexName;
-      tr.children[1].textContent = hit.id;
-      tr.children[2].textContent = numberLabel(hit.score);
-      tr.children[3].textContent = hit.hasExplanation ? numberLabel(hit.rootScore) : '-';
-      tr.children[4].textContent = hit.hasExplanation ? String(hit.nodeCount) : '-';
-      tr.children[5].textContent = hit.hasExplanation ? String(hit.maxDepth) : '-';
-      tr.children[6].textContent = hit.hasExplanation
+
+      const rankCell = tr.children[0];
+      if (result) {
+        rankCell.textContent = `#${result.simulatedRank}`;
+        rankCell.title = `Originally #${result.originalRank} by score`;
+        if (active && result.rankDelta !== 0) {
+          const move = document.createElement('span');
+          move.className = result.rankDelta > 0 ? 'rank-move is-up' : 'rank-move is-down';
+          move.textContent = ` ${result.rankDelta > 0 ? '\u25b2' : '\u25bc'}${Math.abs(result.rankDelta)}`;
+          rankCell.appendChild(move);
+        }
+      } else {
+        rankCell.textContent = '-';
+      }
+
+      tr.children[1].textContent = hit.indexName;
+      tr.children[2].textContent = hit.id;
+      tr.children[3].textContent = numberLabel(hit.score);
+      tr.children[4].textContent = hit.hasExplanation ? numberLabel(hit.rootScore) : '-';
+
+      const simulatedCell = tr.children[5];
+      if (result && result.simulatedScore !== null) {
+        simulatedCell.textContent = compareNumber(result.simulatedScore) + (result.approximate ? ' \u2020' : '');
+        if (active && Math.abs(result.scoreDelta) > 0.0005) {
+          const delta = document.createElement('span');
+          delta.className = result.scoreDelta > 0 ? 'simulated-delta is-up' : 'simulated-delta is-down';
+          delta.textContent = ` (${deltaText(result.scoreDelta)})`;
+          simulatedCell.appendChild(delta);
+        }
+        if (result.approximate) {
+          simulatedCell.title = 'Approximate: this hit contains function_score, script_score, dis_max, or no explanation.';
+        }
+      } else {
+        simulatedCell.textContent = '-';
+      }
+
+      tr.children[6].textContent = hit.hasExplanation ? String(hit.nodeCount) : '-';
+      tr.children[7].textContent = hit.hasExplanation ? String(hit.maxDepth) : '-';
+      tr.children[8].textContent = hit.hasExplanation
         ? hit.rootDescription || '(no description)'
         : hit.error || 'No _explanation on this hit';
       fragment.appendChild(tr);
@@ -219,7 +426,13 @@
       tr.children[0].appendChild(document.createTextNode(row.path || 'root'));
 
       tr.children[1].textContent = String(row.depth);
-      tr.children[2].textContent = numberLabel(row.score);
+      tr.children[2].textContent = row.originalScore !== undefined
+        && Math.abs(row.score - row.originalScore) > 0.0005
+        ? `${compareNumber(row.score)} (${compareNumber(row.originalScore)})`
+        : numberLabel(row.score);
+      if (row.originalScore !== undefined) {
+        tr.children[2].title = 'Simulated score, with the original score in parentheses.';
+      }
       const share = shareCell(row);
       tr.children[3].appendChild(share);
       tr.children[3].title = share.title;
@@ -467,10 +680,12 @@
       return;
     }
 
-    currentRows = hit.normalized.rows;
-    nodeCaption.textContent = `Preorder traversal for ${hit.indexName} / ${hit.id}`;
+    currentRows = displayRows(hit);
+    nodeCaption.textContent = simulationActive()
+      ? `Preorder traversal for ${hit.indexName} / ${hit.id} \u00b7 simulated scores, originals in parentheses`
+      : `Preorder traversal for ${hit.indexName} / ${hit.id}`;
     nodeEquation.textContent = hit.normalized.rootEquation || '';
-    renderSummary(hit.normalized);
+    renderSummary(hit.normalized, hit);
     renderInsight(hit);
     renderTable(currentRows);
     renderChart(currentRows);
@@ -638,6 +853,12 @@
     compareAIndex = -1;
     compareBIndex = -1;
     renderCompare();
+    boostFields = [];
+    boostValues = {};
+    simulation = null;
+    simulatorFields.innerHTML = '';
+    simulatorPanel.hidden = true;
+    simulatorReset.disabled = true;
   }
 
   function toBase64Url(text) {
@@ -770,6 +991,7 @@
       const noteText = parseNoteText(parsed.notes);
       const summaryText = `Rendered ${payload.hits.length} hit${payload.hits.length === 1 ? '' : 's'} with ${explainedCount} explanation${explainedCount === 1 ? '' : 's'}.`;
       setMessage(noteText ? `${summaryText} (${noteText})` : summaryText, 'ok');
+      setupSimulator(payload);
       renderSelectedHit();
       compareAIndex = -1;
       compareBIndex = -1;
@@ -904,6 +1126,15 @@
   });
   window.addEventListener('resize', () => renderChart(currentRows));
   window.addEventListener('hashchange', restoreState);
+
+  simulatorReset.addEventListener('click', () => {
+    boostFields.forEach((entry) => {
+      boostValues[entry.field] = entry.currentBoost;
+    });
+    buildSimulatorControls();
+    refreshSimulation();
+    renderSelectedHit();
+  });
 
   compareA.addEventListener('change', () => {
     const value = Number(compareA.value);
