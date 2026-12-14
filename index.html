@@ -151,7 +151,8 @@
               <p id="chart-caption">Node scores by traversal order</p>
             </div>
             <select id="chart-mode" aria-label="Chart mode">
-              <option value="tree" selected>Tree</option>
+              <option value="icicle" selected>Icicle</option>
+              <option value="tree">Tree rows</option>
               <option value="score">Score</option>
               <option value="share">Share</option>
               <option value="depth">Depth</option>
@@ -159,6 +160,11 @@
             </select>
           </div>
           <div class="chart-wrap">
+            <nav id="icicle-breadcrumb" class="icicle-breadcrumb" aria-label="Icicle drill-down path" hidden></nav>
+            <div class="icicle-scroll" id="icicle-scroll" hidden>
+              <div id="icicle-chart" class="icicle-chart" role="group" aria-label="Icicle score tree. Activate a cell to drill into it; Escape goes back up."></div>
+            </div>
+            <p id="icicle-legend" class="icicle-legend" hidden></p>
             <canvas id="score-chart" width="900" height="460" aria-label="Explain chart"></canvas>
             <div id="chart-empty" class="empty-state">Valid explain data will render here.</div>
           </div>

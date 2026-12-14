@@ -11,6 +11,10 @@
   const chartMode = document.getElementById('chart-mode');
   const chartCaption = document.getElementById('chart-caption');
   const chartEmpty = document.getElementById('chart-empty');
+  const icicleBreadcrumb = document.getElementById('icicle-breadcrumb');
+  const icicleScroll = document.getElementById('icicle-scroll');
+  const icicleChart = document.getElementById('icicle-chart');
+  const icicleLegend = document.getElementById('icicle-legend');
   const rootScore = document.getElementById('root-score');
   const nodeCount = document.getElementById('node-count');
   const maxDepth = document.getElementById('max-depth');
@@ -51,6 +55,7 @@
   const collectBoostFields = normalizer.collectBoostFields;
   const simulateBoost = normalizer.simulateBoost;
   const buildClauseHeatmap = normalizer.buildClauseHeatmap;
+  const buildIcicleLayout = normalizer.buildIcicleLayout;
 
   let currentRows = [];
   let currentPayload = null;
@@ -60,6 +65,9 @@
   let boostFields = [];
   let boostValues = {};
   let simulation = null;
+  let icicleRootPath = '';
+  let icicleSelectedPath = null;
+  let icicleTableScrollPending = false;
   let debounceId = 0;
   let suppressShareWrite = false;
 
@@ -574,6 +582,8 @@
     const fragment = document.createDocumentFragment();
     rows.forEach((row) => {
       const tr = document.createElement('tr');
+      tr.dataset.path = row.path;
+      if (row.path === icicleSelectedPath) tr.classList.add('is-icicle-selected');
       tr.innerHTML = `
         <td class="path"></td>
         <td></td>
@@ -678,6 +688,7 @@
 
   function updateChartCaption() {
     const labels = {
+      icicle: 'Icicle: cell width = share of the parent score. Click a cell to drill in, Escape to go back up',
       tree: 'Explain tree: one row per node, indented by depth. Bar length = score, colour = share of parent',
       score: 'Node scores by traversal order',
       share: 'Share of the parent score by traversal order',
@@ -699,6 +710,15 @@
 
   function renderChart(rows) {
     updateChartCaption();
+
+    if (chartMode.value === 'icicle') {
+      renderIcicleChart(rows);
+      return;
+    }
+    icicleBreadcrumb.hidden = true;
+    icicleScroll.hidden = true;
+    icicleLegend.hidden = true;
+    chart.hidden = false;
 
     if (chartMode.value === 'tree') {
       renderTreeChart(rows);
@@ -827,6 +847,200 @@
       ctx.textAlign = 'left';
     });
   }
+
+  // ---------------------------------------------------------------------------
+  // Icicle score tree.
+  //
+  // DOM buttons rather than canvas/SVG: every cell is focusable, carries its
+  // own tooltip and accessible name, and clips its label with CSS. The lib
+  // owns the width rules (sum splits exactly, product factors get strips,
+  // max/min losers stay visible but uncounted); this layer only paints.
+  // Colour is categorical by field/branch on a light tint with dark text, so
+  // it never carries the value alone and stays clear of the heatmap's
+  // teal-intensity scale. Factor, loser, zero, and negative cells are hatched
+  // as well as labelled, because their width is not a contribution share.
+  // ---------------------------------------------------------------------------
+
+  const ICICLE_HUES = [174, 212, 262, 32, 338, 96, 196, 286, 52, 150];
+
+  function icicleHue(cell) {
+    if (cell.field) {
+      let hash = 0;
+      for (let i = 0; i < cell.field.length; i += 1) {
+        hash = (hash * 31 + cell.field.charCodeAt(i)) >>> 0;
+      }
+      return ICICLE_HUES[hash % ICICLE_HUES.length];
+    }
+    return ICICLE_HUES[Math.max(0, cell.branch) % ICICLE_HUES.length];
+  }
+
+  function iciclePercent(share) {
+    if (share === null || share === undefined || !Number.isFinite(share)) return null;
+    return `${Math.round(share * 1000) / 10}%`;
+  }
+
+  function icicleMeta(cell) {
+    const score = compareNumber(cell.score);
+    if (!cell.counted) return `${score} · not counted`;
+    if (cell.isFactor || cell.allocation === 'factor-strip' || cell.allocation === 'factor-equal') {
+      return `\u00d7${factorLabel(cell.score)}`;
+    }
+    if (cell.depth === 0) return score;
+    const percent = iciclePercent(cell.shareOfParent);
+    return percent === null ? score : `${score} · ${percent} of parent`;
+  }
+
+  function icicleDetail(cell) {
+    const parts = [cell.label, `score ${compareNumber(cell.score)}`];
+    if (Math.abs(cell.score - cell.originalScore) > 0.0005) {
+      parts.push(`was ${compareNumber(cell.originalScore)} before simulation`);
+    }
+    if (!cell.counted) {
+      parts.push('alternative under max/min: did not count toward the parent');
+    } else if (cell.isFactor) {
+      parts.push(`factor \u00d7${factorLabel(cell.score)}, not an added part`);
+    } else if (cell.depth > 0 && cell.shareOfParent !== null) {
+      parts.push(`${iciclePercent(cell.shareOfParent)} of parent`);
+    }
+    if (cell.childCount) parts.push('activate to drill in');
+    if (cell.description) parts.push(cell.description);
+    return parts.join(' · ');
+  }
+
+  function resetIcicle() {
+    icicleRootPath = '';
+    icicleSelectedPath = null;
+    icicleTableScrollPending = false;
+  }
+
+  function renderIcicleChart(rows) {
+    const hit = currentPayload && selectedHitIndex >= 0
+      ? currentPayload.hits[selectedHitIndex]
+      : null;
+    chart.hidden = true;
+
+    if (!hit || !hit.hasExplanation || !rows.length
+      || typeof buildIcicleLayout !== 'function') {
+      icicleBreadcrumb.hidden = true;
+      icicleScroll.hidden = true;
+      icicleLegend.hidden = true;
+      icicleChart.innerHTML = '';
+      chartEmpty.classList.remove('is-hidden');
+      return;
+    }
+    chartEmpty.classList.add('is-hidden');
+
+    const result = simulationFor(hit.index);
+    const layout = buildIcicleLayout(hit.normalized, {
+      rootPath: icicleRootPath,
+      nodeScores: result && simulationActive() ? result.nodeScores : null,
+    });
+    icicleRootPath = layout.rootPath;
+
+    icicleBreadcrumb.hidden = layout.breadcrumb.length < 2;
+    icicleBreadcrumb.innerHTML = '';
+    layout.breadcrumb.forEach((entry, index) => {
+      if (index > 0) {
+        const separator = document.createElement('span');
+        separator.className = 'icicle-breadcrumb__sep';
+        separator.textContent = '\u203a';
+        separator.setAttribute('aria-hidden', 'true');
+        icicleBreadcrumb.appendChild(separator);
+      }
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'icicle-breadcrumb__item';
+      button.dataset.path = entry.path;
+      button.textContent = `${entry.label} · ${compareNumber(entry.score)}`;
+      if (index === layout.breadcrumb.length - 1) {
+        button.setAttribute('aria-current', 'true');
+        button.disabled = true;
+      }
+      icicleBreadcrumb.appendChild(button);
+    });
+
+    const rowHeight = 46;
+    icicleScroll.hidden = false;
+    icicleChart.innerHTML = '';
+    icicleChart.style.height = `${(layout.maxDepth + 1) * rowHeight}px`;
+
+    const fragment = document.createDocumentFragment();
+    layout.cells.forEach((cell) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'icicle-cell';
+      button.dataset.path = cell.path;
+      button.dataset.childCount = String(cell.childCount);
+      button.style.left = `${cell.x * 100}%`;
+      button.style.width = `${cell.width * 100}%`;
+      button.style.top = `${cell.depth * rowHeight}px`;
+      button.style.height = `${rowHeight - 3}px`;
+      const lightness = Math.max(76, 90 - cell.depth * 3);
+      button.style.backgroundColor = cell.depth === 0
+        ? 'hsl(210 24% 90%)'
+        : `hsl(${icicleHue(cell)} 58% ${lightness}%)`;
+      if (cell.isFactor || cell.allocation === 'factor-strip' || cell.allocation === 'factor-equal') {
+        button.classList.add('is-factor');
+      }
+      if (!cell.counted) button.classList.add('is-loser');
+      if (cell.score === 0) button.classList.add('is-zero');
+      if (cell.score < 0) button.classList.add('is-negative');
+      if (cell.path === icicleSelectedPath) button.classList.add('is-selected');
+      button.title = icicleDetail(cell);
+      button.setAttribute('aria-label', icicleDetail(cell));
+
+      // Labels follow the cell's share of the chart width. The scroll
+      // container keeps a minimum width, so these fractions stay readable
+      // on a phone instead of shrinking with the panel.
+      if (cell.width >= 0.07) {
+        const label = document.createElement('span');
+        label.className = 'icicle-cell__label';
+        label.textContent = cell.label;
+        button.appendChild(label);
+      }
+      if (cell.width >= 0.12) {
+        const meta = document.createElement('span');
+        meta.className = 'icicle-cell__meta';
+        meta.textContent = icicleMeta(cell);
+        button.appendChild(meta);
+      }
+      fragment.appendChild(button);
+    });
+    icicleChart.appendChild(fragment);
+
+    const legendParts = [
+      'Width splits the parent score; colour groups fields/branches and the numbers carry the value.',
+      ...layout.notes,
+    ];
+    if (simulationActive()) legendParts.push('Values follow the boost simulator.');
+    icicleLegend.hidden = false;
+    icicleLegend.textContent = legendParts.join(' ');
+
+    if (icicleTableScrollPending && icicleSelectedPath !== null) {
+      icicleTableScrollPending = false;
+      const row = nodeTable.querySelector(
+        `tr[data-path="${icicleSelectedPath.replace(/["\\]/g, '\\$&')}"]`
+      );
+      if (row && typeof row.scrollIntoView === 'function') {
+        row.scrollIntoView({ block: 'nearest' });
+      }
+    }
+  }
+
+  function icicleDrillTo(path, focusRoot) {
+    icicleRootPath = path;
+    icicleSelectedPath = path;
+    icicleTableScrollPending = true;
+    renderTable(currentRows);
+    renderChart(currentRows);
+    if (focusRoot) {
+      const rootCell = icicleChart.querySelector(
+        `button[data-path="${path.replace(/["\\]/g, '\\$&')}"]`
+      );
+      if (rootCell) rootCell.focus({ preventScroll: true });
+    }
+  }
+
 
   function renderSelectedHit() {
     const hit = currentPayload && selectedHitIndex >= 0
@@ -1001,11 +1215,13 @@
 
   function selectHit(index) {
     if (!currentPayload || !currentPayload.hits[index]) return;
+    if (index !== selectedHitIndex) resetIcicle();
     selectedHitIndex = index;
     renderSelectedHit();
   }
 
   function clearVisuals() {
+    resetIcicle();
     currentRows = [];
     currentPayload = null;
     selectedHitIndex = -1;
@@ -1149,6 +1365,7 @@
       const parsed = readInput(text);
       const payload = normalizeExplainPayload(parsed.raw);
       currentPayload = payload;
+      resetIcicle();
       selectedHitIndex = payload.selectedIndex;
       inputStatus.textContent = payload.kind === 'search-response'
         ? 'Parsed search response'
@@ -1190,7 +1407,7 @@
       }
 
       input.value = typeof state.text === 'string' ? state.text : '';
-      if (['tree', 'score', 'share', 'depth', 'children'].includes(state.mode)) {
+      if (['icicle', 'tree', 'score', 'share', 'depth', 'children'].includes(state.mode)) {
         chartMode.value = state.mode;
       }
       includeSource.checked = state.source === true;
@@ -1342,6 +1559,53 @@
     if (!row) return;
     event.preventDefault();
     selectHit(Number(row.dataset.hitIndex));
+  });
+
+  icicleChart.addEventListener('click', (event) => {
+    const cell = event.target.closest('button[data-path]');
+    if (!cell) return;
+    // Keyboard activation reports detail 0; keep focus on the new root cell
+    // so tabbing continues inside the drilled subtree.
+    const keyboard = event.detail === 0;
+    if (Number(cell.dataset.childCount) > 0 && cell.dataset.path !== icicleRootPath) {
+      icicleDrillTo(cell.dataset.path, keyboard);
+    } else {
+      icicleSelectedPath = cell.dataset.path;
+      icicleTableScrollPending = true;
+      renderTable(currentRows);
+      renderChart(currentRows);
+      if (keyboard) {
+        const selected = icicleChart.querySelector(
+          `button[data-path="${cell.dataset.path.replace(/["\\]/g, '\\$&')}"]`
+        );
+        if (selected) selected.focus({ preventScroll: true });
+      }
+    }
+  });
+
+  icicleChart.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape' || !icicleRootPath) return;
+    event.preventDefault();
+    const parentPath = icicleRootPath.includes('.')
+      ? icicleRootPath.slice(0, icicleRootPath.lastIndexOf('.'))
+      : '';
+    icicleDrillTo(parentPath, true);
+  });
+
+  icicleBreadcrumb.addEventListener('click', (event) => {
+    const item = event.target.closest('button[data-path]');
+    if (item && !item.disabled) icicleDrillTo(item.dataset.path, event.detail === 0);
+  });
+
+  nodeTable.addEventListener('click', (event) => {
+    const row = event.target.closest('tr[data-path]');
+    if (!row) return;
+    icicleSelectedPath = row.dataset.path;
+    nodeTable.querySelectorAll('tr.is-icicle-selected').forEach((entry) => {
+      entry.classList.remove('is-icicle-selected');
+    });
+    row.classList.add('is-icicle-selected');
+    if (chartMode.value === 'icicle') renderChart(currentRows);
   });
 
   copyLink.addEventListener('click', async () => {

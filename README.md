@@ -17,7 +17,7 @@ It is **not** a query runner. It never calls your cluster, holds no credentials,
 - **Hit overview** — every hit with its score, explained score, node count, and max depth; pick one to inspect.
 - **Cause summary** — a one-line badge above the results naming the clause that carried the hit (`BM25 · title — 88.6% of 8.884`), how many filters scored 0, and the multipliers applied (`boost · title ×3`). It stays quiet about what did not happen: no filters and no multipliers are left out.
 - **Node table** — path, depth, score, **share of the parent score**, symbolic equation, description, child count. Hover a share to see the child/parent numbers and what the parent operator means.
-- **Tree chart** — the default view: one row per node, indented by depth, bar length = score, colour = share of parent. A flat score bar chart, share, depth and child-count modes are also available.
+- **Icicle score tree** — the default chart: the selected hit's explain tree as stacked cells, root on top, each cell's width its share of the parent score, so the clause that dominates the hit is the widest cell on the page. Width follows the parent operator, because explain scores are not all additive: `sum of:` children split the width exactly, product multipliers (boost, decay, field value factor) get a fixed hatched strip instead of a fake contribution share, `idf × tfNorm` splits equally with the factor values in the labels, and `max of:` / `min of:` keep the losing alternatives visible as muted "not counted" strips. Zero-score filters keep a thin marker so they stay clickable, and every departure from "width = share" is stated in the legend under the chart. Click a cell to drill into that subtree (breadcrumb and Escape go back up), and the node table row for the clicked cell is highlighted. It follows the boost simulator, so dragging a slider visibly fattens or collapses a clause. The older indented **Tree rows** view stays available in the chart mode menu for exact per-node auditing, alongside flat score, share, depth and child-count modes.
 - **Equations** — `sum of:` → `+`, `product of:` → `*`, `max of:` → `max(...)`, with `BM25`, `idf`, `tfNorm` leaves carrying their `computed as ...` formulas.
 - **Boost simulator** — one slider per field in the response. Move it and every hit's score and rank recompute from the explain trees already on the page, with the original score kept next to the simulated one. A boost-only change does not move idf or tfNorm, so the recomputed scores are exact, not estimates; the one limit is that only documents already in the response can be re-ranked, so nothing outside it can enter. Hits containing `function_score`, `script_score`, or `dis_max`, and hits without an explanation, are marked † because their simulated scores are approximate.
 - **Clause heatmap** — every hit as a row, every clause as a column, matched across hits by field and term. Colour is scaled to the largest clause score in the response (square-root scaled, so mid-sized contributions stay distinguishable), and each cell also prints its score and share of the hit total, so the pattern never rests on colour alone: a dark title column over the top hits fading into a body column below is visible at a glance. Absent clauses show `—`, zero-score filter clauses are omitted and counted, and past eight clauses the smaller ones fold into an **Other** column. The heatmap follows the boost simulator — drag a slider and cell values, colours, and row order move with the simulated ranking — and clicking a row selects that hit everywhere else.
@@ -31,6 +31,7 @@ It is **not** a query runner. It never calls your cluster, holds no credentials,
 3. Select a hit in **Hit Overview** to see its tree, share columns, and equations.
 4. Drag a field slider in **Boost Simulator** to see how scores and ranks would move if that field's boost changed, without running the query again. **Reset boosts** returns to the response as pasted.
 5. Read the **Clause Heatmap** for the pattern across hits: which clause carries the top of the ranking, and where it gives way to another. Click a row to inspect that hit.
+6. Read the **Icicle** chart for the selected hit: the widest cell under the root is what carried the score. Click a cell to drill into its subtree, Escape or the breadcrumb to come back.
 
 Pastes do not need to be clean JSON. The reader accepts:
 
@@ -63,7 +64,7 @@ python3 -m http.server 8000   # or open index.html directly
 
 ## Tests
 
-The normalizer, the sample registry, the contribution maths, the boost simulation, the clause heatmap, and the share-payload shaping are covered by Node's built-in test runner (Node 20+):
+The normalizer, the sample registry, the contribution maths, the boost simulation, the clause heatmap, the icicle layout, and the share-payload shaping are covered by Node's built-in test runner (Node 20+):
 
 ```bash
 node --test
@@ -73,10 +74,10 @@ node --test
 
 ```
 index.html              page shell; loads the scripts below in order
-app.js                  DOM: tables, tree chart, samples, share state
+app.js                  DOM: tables, icicle/tree charts, samples, share state
 lib/normalizeExplain.js single source of truth for normalization, equations,
                         contribution shares, boost simulation, clause heatmap data,
-                        and share payload shaping
+                        icicle layout, and share payload shaping
 src/examples.js         curated samples
 src/scenarios.js        quick scenarios (the first one is the starter sample)
 src/fixtures.js         larger fixture corpus
