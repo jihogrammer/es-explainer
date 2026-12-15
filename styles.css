@@ -375,6 +375,36 @@ button:focus-visible {
   color: #3f7a73;
 }
 
+/* Single-document _explain responses state whether the document matched;
+   the badge rides in the cause summary and next to the _id in Hit Overview.
+   Text, not colour alone, carries the state. */
+.matched-badge {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 750;
+  letter-spacing: 0.02em;
+  line-height: 1.5;
+  vertical-align: 1px;
+  white-space: nowrap;
+}
+
+.insight__body .matched-badge {
+  margin-left: 0;
+}
+
+.matched-badge.is-matched {
+  background: #dcf2e3;
+  color: #0d5c2e;
+}
+
+.matched-badge.is-unmatched {
+  background: var(--danger-bg);
+  color: var(--danger);
+}
+
 .chart-wrap {
   position: relative;
   min-height: 340px;
