@@ -354,16 +354,19 @@
       tr.setAttribute('aria-selected', hit.index === selectedHitIndex ? 'true' : 'false');
       if (!hit.hasExplanation) tr.classList.add('is-muted');
 
+      // Classes and data-labels are the hooks the phone card layout needs:
+      // rank, _id, and the simulated score stay on the card face, the rest
+      // drops to labelled lines underneath. Desktop ignores both.
       tr.innerHTML = `
-        <td class="rank-cell"></td>
-        <td></td>
-        <td></td>
-        <td></td>
-        <td></td>
-        <td class="simulated-cell"></td>
-        <td></td>
-        <td></td>
-        <td class="description"></td>
+        <td class="rank-cell" data-label="Rank"></td>
+        <td class="hit-index-name" data-label="_index"></td>
+        <td class="hit-id" data-label="_id"></td>
+        <td class="hit-score" data-label="_score"></td>
+        <td class="hit-root-score" data-label="Root score"></td>
+        <td class="simulated-cell" data-label="Simulated"></td>
+        <td class="hit-nodes" data-label="Nodes"></td>
+        <td class="hit-depth" data-label="Max depth"></td>
+        <td class="description hit-description" data-label="Root description"></td>
       `;
 
       const rankCell = tr.children[0];
@@ -406,6 +409,15 @@
       tr.children[8].textContent = hit.hasExplanation
         ? hit.rootDescription || '(no description)'
         : hit.error || 'No _explanation on this hit';
+      tr.setAttribute(
+        'aria-label',
+        `${result ? `Rank ${result.simulatedRank}` : 'Unranked'} ${hit.indexName} / ${hit.id}, `
+        + `score ${numberLabel(hit.score)}`
+        + (result && result.simulatedScore !== null
+          ? `, simulated ${compareNumber(result.simulatedScore)}${result.approximate ? ', approximate' : ''}`
+          : '')
+        + (hit.hasExplanation ? '' : ', no explanation')
+      );
       fragment.appendChild(tr);
     });
 
