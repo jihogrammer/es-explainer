@@ -553,12 +553,41 @@ canvas[hidden],
   cursor: pointer;
 }
 
+.node-table tbody tr[data-path]:focus-visible {
+  outline: 3px solid rgba(15, 118, 110, 0.45);
+  outline-offset: -3px;
+}
+
 .node-table tbody tr.is-icicle-selected td {
   background: #e6f5f2;
 }
 
 .node-table tbody tr.is-icicle-selected td:first-child {
   box-shadow: inset 4px 0 0 var(--accent);
+}
+
+/* The chart-mode menu must never shrink below its longest option
+   ("Tree rows"); the heading text wraps instead. */
+#chart-mode {
+  flex: 0 0 auto;
+  min-width: 9.5rem;
+}
+
+.node-score {
+  font-variant-numeric: tabular-nums;
+}
+
+.node-score__was {
+  color: var(--muted);
+  font-size: 0.85em;
+  white-space: nowrap;
+}
+
+/* Hierarchy on desktop: the description indents with depth (capped in JS via
+   --node-depth), so the tree shape reads without widening the sticky path
+   column. */
+.node-table td.description {
+  padding-left: calc(12px + var(--node-depth, 0) * 14px);
 }
 
 .table-wrap {
@@ -1142,8 +1171,195 @@ td:nth-child(3) {
     grid-column: 1 / -1;
   }
 
+  /* Node table on phones: a 7-column table cannot fit 375px, so each row
+     becomes a card. Core facts stay on the card face in reading order —
+     path + score, description, share bar, equation, depth/children badges —
+     and nothing needs sideways scrolling. The DOM stays a real table, so
+     row selection, icicle sync, and simulation updates are untouched; only
+     the presentation changes. Depth shows as a capped indent plus a
+     coloured left stripe and the numeric badge, never indent alone. */
+  .node-table-wrap {
+    max-height: none;
+    overflow: visible;
+  }
+
   .node-table {
-    min-width: 560px;
+    display: block;
+    min-width: 0;
+    font-size: 0.9rem;
+  }
+
+  .node-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .node-table tbody {
+    display: grid;
+    gap: 10px;
+    padding: 12px;
+    background: var(--surface-muted);
+  }
+
+  .node-table tbody tr[data-path] {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      "path score"
+      "description description"
+      "share share"
+      "equation equation"
+      "depth children";
+    gap: 7px 12px;
+    min-height: 44px;
+    margin-left: calc(var(--node-depth, 0) * 10px);
+    padding: 12px;
+    border: 1px solid var(--line);
+    border-left: 4px solid var(--accent);
+    border-left-color: hsl(calc(174 - var(--node-depth, 0) * 22) 55% 38%);
+    border-radius: 8px;
+    background: var(--surface);
+  }
+
+  .node-table tbody tr.is-icicle-selected {
+    border-color: var(--accent);
+    background: #e6f5f2;
+    box-shadow: inset 0 0 0 1px var(--accent);
+  }
+
+  .node-table td {
+    display: block;
+    max-width: none;
+    padding: 0;
+    border-bottom: 0;
+    white-space: normal;
+  }
+
+  .node-table td.path {
+    grid-area: path;
+    position: static;
+    border-right: 0;
+    background: transparent;
+    font-size: 0.8rem;
+    overflow-wrap: anywhere;
+  }
+
+  .node-table .path__text {
+    overflow-wrap: anywhere;
+  }
+
+  .node-table td.node-score {
+    grid-area: score;
+    text-align: right;
+    font-size: 1.05rem;
+    font-weight: 750;
+    line-height: 1.25;
+  }
+
+  .node-table .node-score__was {
+    display: block;
+    font-size: 0.78rem;
+    font-weight: 550;
+  }
+
+  .node-table td.description {
+    grid-area: description;
+    padding-left: 0;
+    font-size: 0.95rem;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+  }
+
+  .node-table td.node-share {
+    grid-area: share;
+  }
+
+  .node-table td.node-share::before {
+    content: attr(data-label);
+    display: block;
+    margin-bottom: 4px;
+    color: var(--muted);
+    font-size: 0.76rem;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    text-transform: uppercase;
+  }
+
+  .node-table .share-cell {
+    grid-template-columns: minmax(0, 1fr) auto;
+    min-width: 0;
+    width: 100%;
+  }
+
+  .node-table .share-cell__bar {
+    height: 9px;
+  }
+
+  .node-table td.equation {
+    grid-area: equation;
+    max-width: none;
+    font-size: 0.8rem;
+    overflow-wrap: anywhere;
+  }
+
+  .node-table td.node-depth,
+  .node-table td.node-children {
+    justify-self: start;
+    padding: 2px 9px;
+    border-radius: 999px;
+    background: var(--surface-muted);
+    color: #344255;
+    font-size: 0.78rem;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .node-table td.node-depth {
+    grid-area: depth;
+  }
+
+  .node-table td.node-children {
+    grid-area: children;
+    justify-self: end;
+  }
+
+  .node-table td.node-depth::before,
+  .node-table td.node-children::before {
+    content: attr(data-label) " ";
+    font-weight: 700;
+  }
+
+  .node-table tbody tr.is-icicle-selected td {
+    background: transparent;
+  }
+
+  .node-table tbody tr.is-icicle-selected td:first-child {
+    box-shadow: none;
+  }
+
+  .node-table tbody tr:not([data-path]) {
+    display: block;
+  }
+
+  .node-table td.empty-cell {
+    display: block;
+    height: auto;
+    padding: 32px 16px;
+  }
+
+  /* Touch targets: every control in the chart/node area is at least 44px
+     tall on phones, and the chart-mode menu keeps its full label. */
+  button,
+  select {
+    min-height: 44px;
+  }
+
+  #chart-mode {
+    justify-self: start;
+    width: min(100%, 11rem);
   }
 
   .heatmap-table {
