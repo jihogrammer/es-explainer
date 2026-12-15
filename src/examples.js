@@ -144,6 +144,58 @@
         },
       },
     },
+    {
+      id: 'explain-endpoint-matched',
+      label: '_explain · one document, matched',
+      group: advanced,
+      description:
+        'A single-document GET /{index}/_explain/{id} response (Elasticsearch and OpenSearch share this shape): matched, with the explanation as the root. The matched badge sits next to the _id, and the boost simulator, heatmap, and icicle all work on the one hit.',
+      payload: {
+        _index: 'articles',
+        _id: 'article-104',
+        matched: true,
+        explanation: {
+          value: 4.538692,
+          description: 'weight(title:elasticsearch^3.0 in 104) [PerFieldSimilarity], result of:',
+          details: [
+            {
+              value: 1.5128973,
+              description: 'score(doc=104,freq=1.0 = termFreq=1.0), product of:',
+              details: [
+                {
+                  value: 2.0871,
+                  description: 'idf, computed as log(1 + (N - n + 0.5) / (n + 0.5)) from:',
+                  details: [],
+                },
+                {
+                  value: 0.7249,
+                  description: 'tfNorm, computed as (tf * (k1 + 1)) / (tf + k1 * (1 - b + b * dl / avgdl)) from:',
+                  details: [],
+                },
+              ],
+            },
+            { value: 3, description: 'boost', details: [] },
+          ],
+        },
+      },
+    },
+    {
+      id: 'explain-endpoint-unmatched',
+      label: '_explain · one document, not matched',
+      group: advanced,
+      description:
+        'The document that never showed up in search: matched is false and the explanation says why. Paste an _explain response like this to debug a missing document instead of guessing which clause excluded it.',
+      payload: {
+        _index: 'articles',
+        _id: 'article-105',
+        matched: false,
+        explanation: {
+          value: 0,
+          description: 'No matching clause',
+          details: [],
+        },
+      },
+    },
   ];
 
   const fixtures = Array.isArray(window.ES_EXPLAINER_FIXTURES)

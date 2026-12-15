@@ -53,10 +53,10 @@ describe('sample registry', () => {
       'quick scenarios must lead the picker'
     );
 
-    assert.strictEqual(samples.length, fixtures.length + 2 + quick.length);
+    assert.strictEqual(samples.length, fixtures.length + 4 + quick.length);
     assert.strictEqual(
       samples.filter((sample) => sample.group === 'Advanced / Test Fixtures').length,
-      fixtures.length + 2,
+      fixtures.length + 4,
       'every existing sample moves under Advanced / Test Fixtures'
     );
 
@@ -83,7 +83,10 @@ describe('sample registry', () => {
   it('normalizes every sample without throwing, like pasted JSON does', () => {
     samples.forEach((sample) => {
       const payload = normalizeExplainPayload(sample.payload);
-      assert.ok(['search-response', 'bare-explain'].includes(payload.kind), `${sample.id} kind`);
+      assert.ok(
+        ['search-response', 'bare-explain', 'explain-response'].includes(payload.kind),
+        `${sample.id} kind`
+      );
       assert.ok(payload.hits.length > 0, `${sample.id} has no hits`);
       assert.ok(
         payload.hits.some((hit) => hit.hasExplanation),
@@ -210,6 +213,34 @@ describe('quick scenarios', () => {
     assert.strictEqual(payload.hits[1].hasExplanation, false);
     assert.strictEqual(payload.hits[1].rootScore, null);
     assert.ok(payload.hits[1].score > 0, 'the unexplained hit still has its _score');
+    assert.strictEqual(payload.selectedIndex, 0);
+  });
+});
+
+describe('_explain endpoint samples', () => {
+  it('shows a matched single document with its badge data intact', () => {
+    const sample = samples.find((entry) => entry.id === 'explain-endpoint-matched');
+    assert.ok(sample, 'explain-endpoint-matched is missing');
+
+    const payload = normalizeExplainPayload(sample.payload);
+    assert.strictEqual(payload.kind, 'explain-response');
+    assert.strictEqual(payload.hits.length, 1);
+    assert.strictEqual(payload.hits[0].matched, true);
+    assert.strictEqual(payload.hits[0].indexName, 'articles');
+    assert.strictEqual(payload.hits[0].id, 'article-104');
+    assert.ok(payload.hits[0].rootScore > 0);
+    assert.strictEqual(payload.selectedIndex, 0);
+  });
+
+  it('shows why an unmatched document never appeared', () => {
+    const sample = samples.find((entry) => entry.id === 'explain-endpoint-unmatched');
+    assert.ok(sample, 'explain-endpoint-unmatched is missing');
+
+    const payload = normalizeExplainPayload(sample.payload);
+    assert.strictEqual(payload.kind, 'explain-response');
+    assert.strictEqual(payload.hits[0].matched, false);
+    assert.strictEqual(payload.hits[0].rootScore, 0);
+    assert.strictEqual(payload.hits[0].rootDescription, 'No matching clause');
     assert.strictEqual(payload.selectedIndex, 0);
   });
 });

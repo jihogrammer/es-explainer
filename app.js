@@ -304,6 +304,24 @@
     const quiet = new Set(['no 0-score filters', 'no multipliers']);
     const shown = summary.parts.filter((part, index) => index === 0 || !quiet.has(part));
 
+    // A single-document _explain response answers "did it match?" before
+    // "why this score?", so the matched state leads the badge. When it did
+    // not match, the root description ("No matching clause", ...) is the
+    // explanation the reader came for and is spelled out next to it.
+    if (typeof hit.matched === 'boolean') {
+      const badge = document.createElement('span');
+      badge.className = `matched-badge ${hit.matched ? 'is-matched' : 'is-unmatched'}`;
+      badge.textContent = hit.matched ? 'Matched' : 'Not matched';
+      insightBody.appendChild(badge);
+      const separator = document.createElement('span');
+      separator.className = 'insight__sep';
+      separator.textContent = ' \u00b7 ';
+      insightBody.appendChild(separator);
+      if (!hit.matched && hit.rootDescription) {
+        shown.unshift(hit.rootDescription);
+      }
+    }
+
     shown.forEach((part, index) => {
       if (index > 0) {
         const separator = document.createElement('span');
@@ -318,7 +336,9 @@
     });
 
     insight.hidden = false;
-    insight.title = summary.text;
+    insight.title = typeof hit.matched === 'boolean'
+      ? `${hit.matched ? 'Matched' : 'Not matched'} \u00b7 ${summary.text}`
+      : summary.text;
   }
 
   function renderHitOverview(payload) {
@@ -385,6 +405,12 @@
 
       tr.children[1].textContent = hit.indexName;
       tr.children[2].textContent = hit.id;
+      if (typeof hit.matched === 'boolean') {
+        const badge = document.createElement('span');
+        badge.className = `matched-badge ${hit.matched ? 'is-matched' : 'is-unmatched'}`;
+        badge.textContent = hit.matched ? 'matched' : 'not matched';
+        tr.children[2].appendChild(badge);
+      }
       tr.children[3].textContent = numberLabel(hit.score);
       tr.children[4].textContent = hit.hasExplanation ? numberLabel(hit.rootScore) : '-';
 
@@ -412,6 +438,7 @@
       tr.setAttribute(
         'aria-label',
         `${result ? `Rank ${result.simulatedRank}` : 'Unranked'} ${hit.indexName} / ${hit.id}, `
+        + (typeof hit.matched === 'boolean' ? `${hit.matched ? 'matched' : 'not matched'}, ` : '')
         + `score ${numberLabel(hit.score)}`
         + (result && result.simulatedScore !== null
           ? `, simulated ${compareNumber(result.simulatedScore)}${result.approximate ? ', approximate' : ''}`
@@ -1406,9 +1433,11 @@
       selectedHitIndex = payload.selectedIndex;
       inputStatus.textContent = payload.kind === 'search-response'
         ? 'Parsed search response'
-        : payload.kind === 'single-hit'
-          ? 'Parsed single hit'
-          : 'Parsed bare explain object';
+        : payload.kind === 'explain-response'
+          ? 'Parsed _explain response'
+          : payload.kind === 'single-hit'
+            ? 'Parsed single hit'
+            : 'Parsed bare explain object';
       const explainedCount = payload.hits.filter((hit) => hit.hasExplanation).length;
       const noteText = parseNoteText(parsed.notes);
       const summaryText = `Rendered ${payload.hits.length} hit${payload.hits.length === 1 ? '' : 's'} with ${explainedCount} explanation${explainedCount === 1 ? '' : 's'}.`;
