@@ -583,28 +583,53 @@
     rows.forEach((row) => {
       const tr = document.createElement('tr');
       tr.dataset.path = row.path;
+      tr.tabIndex = 0;
+      // Depth drives the capped indent and the left stripe in CSS. Capping it
+      // here keeps a depth-12 tree from pushing the card content off a phone;
+      // the numeric depth badge still carries the exact value.
+      tr.style.setProperty('--node-depth', String(Math.min(row.depth, 5)));
+      tr.setAttribute(
+        'aria-label',
+        `${row.symbol || 'Node'} ${row.description || '(no description)'}, `
+        + `score ${numberLabel(row.score)}, depth ${row.depth}, `
+        + `${row.childCount} child${row.childCount === 1 ? '' : 'ren'}`
+      );
       if (row.path === icicleSelectedPath) tr.classList.add('is-icicle-selected');
       tr.innerHTML = `
-        <td class="path"></td>
-        <td></td>
-        <td></td>
-        <td class="share"></td>
-        <td class="equation"></td>
-        <td class="description"></td>
-        <td></td>
+        <td class="path" data-label="Path"></td>
+        <td class="node-depth" data-label="Depth"></td>
+        <td class="node-score" data-label="Score"></td>
+        <td class="share node-share" data-label="Share of parent"></td>
+        <td class="equation node-equation" data-label="Equation"></td>
+        <td class="description node-description" data-label="Description"></td>
+        <td class="node-children" data-label="Children"></td>
       `;
 
       const symbol = document.createElement('span');
       symbol.className = 'symbol';
       symbol.textContent = row.symbol || '-';
       tr.children[0].appendChild(symbol);
-      tr.children[0].appendChild(document.createTextNode(row.path || 'root'));
+      const pathText = document.createElement('span');
+      pathText.className = 'path__text';
+      pathText.textContent = row.path || 'root';
+      tr.children[0].appendChild(pathText);
 
       tr.children[1].textContent = String(row.depth);
-      tr.children[2].textContent = row.originalScore !== undefined
-        && Math.abs(row.score - row.originalScore) > 0.0005
-        ? `${compareNumber(row.score)} (${compareNumber(row.originalScore)})`
+      const scoreValue = document.createElement('span');
+      scoreValue.className = 'node-score__value';
+      const simulated = row.originalScore !== undefined
+        && Math.abs(row.score - row.originalScore) > 0.0005;
+      scoreValue.textContent = simulated
+        ? compareNumber(row.score)
         : numberLabel(row.score);
+      tr.children[2].appendChild(scoreValue);
+      if (simulated) {
+        const was = document.createElement('span');
+        was.className = 'node-score__was';
+        was.textContent = `(was ${compareNumber(row.originalScore)})`;
+        tr.children[2].appendChild(document.createTextNode(' '));
+        tr.children[2].appendChild(was);
+      }
       if (row.originalScore !== undefined) {
         tr.children[2].title = 'Simulated score, with the original score in parentheses.';
       }
@@ -992,13 +1017,13 @@
       // Labels follow the cell's share of the chart width. The scroll
       // container keeps a minimum width, so these fractions stay readable
       // on a phone instead of shrinking with the panel.
-      if (cell.width >= 0.07) {
+      if (cell.width >= 0.055) {
         const label = document.createElement('span');
         label.className = 'icicle-cell__label';
         label.textContent = cell.label;
         button.appendChild(label);
       }
-      if (cell.width >= 0.12) {
+      if (cell.width >= 0.11) {
         const meta = document.createElement('span');
         meta.className = 'icicle-cell__meta';
         meta.textContent = icicleMeta(cell);
@@ -1597,15 +1622,26 @@
     if (item && !item.disabled) icicleDrillTo(item.dataset.path, event.detail === 0);
   });
 
-  nodeTable.addEventListener('click', (event) => {
-    const row = event.target.closest('tr[data-path]');
-    if (!row) return;
+  function selectNodeRow(row) {
     icicleSelectedPath = row.dataset.path;
     nodeTable.querySelectorAll('tr.is-icicle-selected').forEach((entry) => {
       entry.classList.remove('is-icicle-selected');
     });
     row.classList.add('is-icicle-selected');
     if (chartMode.value === 'icicle') renderChart(currentRows);
+  }
+
+  nodeTable.addEventListener('click', (event) => {
+    const row = event.target.closest('tr[data-path]');
+    if (row) selectNodeRow(row);
+  });
+
+  nodeTable.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter' && event.key !== ' ') return;
+    const row = event.target.closest('tr[data-path]');
+    if (!row) return;
+    event.preventDefault();
+    selectNodeRow(row);
   });
 
   copyLink.addEventListener('click', async () => {
