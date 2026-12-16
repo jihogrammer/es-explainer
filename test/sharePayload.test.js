@@ -85,3 +85,52 @@ describe('buildShareText', () => {
     assert.strictEqual(restored.hits.hits[1]._id, '5678');
   });
 });
+
+describe('stripDocumentSource across input shapes', () => {
+  const secret = 'Customer contract 2019';
+
+  it('strips _source inside _msearch sub-responses', () => {
+    const raw = {
+      responses: [
+        { hits: { hits: [{ _id: '1', _source: { title: secret } }] } },
+        { error: { type: 'parsing_exception' }, status: 400 },
+        { hits: { hits: [{ _id: '2', _source: { title: 'Internal memo' } }] } },
+      ],
+    };
+    const text = buildShareText(raw);
+    assert.ok(!text.includes('_source'));
+    assert.ok(!text.includes(secret));
+    assert.ok(!text.includes('Internal memo'));
+    assert.ok(text.includes('parsing_exception'), 'failed entries survive');
+    assert.strictEqual(raw.responses[0].hits.hits[0]._source.title, secret, 'no mutation');
+  });
+
+  it('strips _source from _explain responses and single hits', () => {
+    const explain = {
+      _index: 'articles', _id: '104', matched: true,
+      _source: { title: secret },
+      explanation: { value: 1, description: 'sum of:', details: [] },
+    };
+    assert.ok(!buildShareText(explain).includes(secret));
+
+    const singleHit = { _index: 'articles', _id: '9', _score: 1, _source: { title: secret } };
+    const text = buildShareText(singleHit);
+    assert.ok(!text.includes('_source'), 'single hit without _explanation is stripped too');
+    assert.ok(!text.includes(secret));
+  });
+
+  it('strips _source nested in aggregations', () => {
+    const raw = {
+      aggregations: {
+        top: { hits: { hits: [{ _id: '1', _source: { title: secret } }] } },
+      },
+      hits: { hits: [] },
+    };
+    assert.ok(!buildShareText(raw).includes(secret));
+  });
+
+  it('keeps _source everywhere when explicitly included', () => {
+    const raw = { responses: [{ hits: { hits: [{ _id: '1', _source: { title: secret } }] } }] };
+    assert.ok(buildShareText(raw, { includeSource: true }).includes(secret));
+  });
+});

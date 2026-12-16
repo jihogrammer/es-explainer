@@ -41,10 +41,24 @@
   const heatmapHead = document.getElementById('heatmap-head');
   const heatmapBody = document.getElementById('heatmap-body');
   const heatmapLegendText = document.getElementById('heatmap-legend-text');
+  const sourceCaption = document.getElementById('source-caption');
+  const sourceHead = document.getElementById('source-head');
+  const sourceBody = document.getElementById('source-body');
+  const sourceNote = document.getElementById('source-note');
+  const sourceFilterInput = document.getElementById('source-filter');
+  const sourceColumnsToggle = document.getElementById('source-columns-toggle');
+  const sourceColumnsPanel = document.getElementById('source-columns');
+  const sourceViewReset = document.getElementById('source-view-reset');
+  const sourceViewStatus = document.getElementById('source-view-status');
+  const sourceDetailCaption = document.getElementById('source-detail-caption');
+  const sourceDetailBody = document.getElementById('source-detail-body');
 
   // Browsers accept far longer URLs, but messengers, mail clients and QR codes
   // do not. Past this length the link is refused and JSON handoff is offered.
   const MAX_SHARE_URL = 8000;
+  // Past this the link still works, but some messengers and mail clients
+  // truncate it; the status line warns instead of refusing.
+  const LONG_SHARE_URL = 6000;
 
   const normalizer = window.EsExplain || {};
   const normalizeExplainPayload = normalizer.normalizeExplainPayload;
@@ -56,6 +70,10 @@
   const simulateBoost = normalizer.simulateBoost;
   const buildClauseHeatmap = normalizer.buildClauseHeatmap;
   const buildIcicleLayout = normalizer.buildIcicleLayout;
+  const buildSourceTable = normalizer.buildSourceTable;
+  const sortSourceRows = normalizer.sortSourceRows;
+  const filterSourceRows = normalizer.filterSourceRows;
+  const flattenSource = normalizer.flattenSource;
 
   let currentRows = [];
   let currentPayload = null;
@@ -68,6 +86,14 @@
   let icicleRootPath = '';
   let icicleSelectedPath = null;
   let icicleTableScrollPending = false;
+  let sourceExpandedCells = new Set();
+  // Source Table view state (hidden columns, sort, filter) is deliberately
+  // not written into share links: it is ephemeral reading state, and every
+  // field path added to the fragment spends the 8,000-character link budget
+  // that the response itself needs. A shared link opens on the default view.
+  let sourceHiddenColumns = new Set();
+  let sourceSort = null; // { path, direction: 'asc' | 'desc' }
+  let sourceFilter = '';
   let debounceId = 0;
   let suppressShareWrite = false;
 
@@ -499,6 +525,477 @@
     });
 
     hitTable.appendChild(fragment);
+  }
+
+
+  // ---------------------------------------------------------------------------
+  // Source Table.
+  //
+  // Rows are hits, columns are the union of _source field paths across the
+  // response (buildSourceTable in the lib). Rank, _id, and _score stay pinned
+  // on the left while the document fields scroll sideways, on phones too:
+  // a document table is read by comparing fields across rows, and turning it
+  // into cards would break the column alignment that makes that possible.
+  // The pinned block is kept narrow enough at 375px (44 + 112 + 72 = 228px
+  // of the ~345px panel) that the first document column still peeks in as a
+  // scroll cue. Row selection is the same selectedHitIndex every other view
+  // uses, so selecting here selects in Hit Overview, the heatmap, and the
+  // node table, and vice versa.
+  // ---------------------------------------------------------------------------
+
+  function sourceCellSummary(cell) {
+    if (cell.type === 'array') {
+      const kinds = (cell.elementTypes || []).join('/');
+      return `${cell.value.length} item${cell.value.length === 1 ? '' : 's'}${kinds ? ` (${kinds})` : ''}`;
+    }
+    if (cell.type === 'object') {
+      const keys = Object.keys(cell.value).length;
+      return keys ? `object · ${keys} key${keys === 1 ? '' : 's'}` : 'empty object';
+    }
+    return cell.type;
+  }
+
+  function renderSourceCell(td, cell, column, hit) {
+    td.className = 'source-cell';
+    if (!cell) {
+      // Absent is not null: the field is not in this document at all. The
+      // hatched dash says so without pretending a value exists.
+      td.classList.add('is-missing');
+      td.textContent = '\u2014';
+      td.title = `${column.path || '(root)'} is absent from ${hit.id}.`;
+      td.setAttribute('aria-label', `${column.path || 'root'} absent`);
+      return;
+    }
+
+    if (cell.type === 'number') {
+      td.classList.add('is-number');
+      td.textContent = numberLabel(cell.value);
+      td.title = String(cell.value);
+      return;
+    }
+    if (cell.type === 'boolean' || cell.type === 'null') {
+      const badge = document.createElement('span');
+      badge.className = `source-badge is-${cell.type}`;
+      badge.textContent = cell.type === 'null' ? 'null' : String(cell.value);
+      td.appendChild(badge);
+      return;
+    }
+    if (cell.type === 'string') {
+      const text = document.createElement('span');
+      text.className = 'source-cell__text';
+      text.textContent = cell.value;
+      td.appendChild(text);
+      td.title = cell.value;
+      return;
+    }
+    if (cell.type === 'array' && !cell.collapsed) {
+      if (!cell.value.length) {
+        const badge = document.createElement('span');
+        badge.className = 'source-badge is-empty';
+        badge.textContent = '[]';
+        td.appendChild(badge);
+        return;
+      }
+      const text = document.createElement('span');
+      text.className = 'source-cell__text';
+      text.textContent = cell.value.map((entry) => String(entry)).join(', ');
+      td.appendChild(text);
+      td.title = JSON.stringify(cell.value);
+      return;
+    }
+
+    // Collapsed object/array: a summary button that expands the JSON in the
+    // cell. The button is a real button so keyboard users can open it; the
+    // row click handler ignores clicks that land on it.
+    const key = `${hit.index}:${column.path}`;
+    const expanded = sourceExpandedCells.has(key);
+    const toggle = document.createElement('button');
+    toggle.type = 'button';
+    toggle.className = 'secondary source-expand';
+    toggle.dataset.sourceCell = key;
+    toggle.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+    toggle.textContent = `${expanded ? '\u25be' : '\u25b8'} ${sourceCellSummary(cell)}`;
+    td.appendChild(toggle);
+    if (expanded) {
+      const pre = document.createElement('pre');
+      pre.className = 'source-json';
+      pre.textContent = JSON.stringify(cell.value, null, 2);
+      td.appendChild(pre);
+    }
+  }
+
+
+  // Columns past the first 50 start hidden (the stage-1 cap), but they are
+  // in the column picker, so a rare field can be switched on instead of
+  // being unreachable. The table is built without the cap for that reason.
+  const SOURCE_DEFAULT_VISIBLE_COLUMNS = 50;
+
+  function defaultSourceHiddenColumns() {
+    if (!currentPayload || typeof buildSourceTable !== 'function') return new Set();
+    const table = buildSourceTable(currentPayload, { maxColumns: null });
+    return new Set(
+      table.columns.slice(SOURCE_DEFAULT_VISIBLE_COLUMNS).map((column) => column.path)
+    );
+  }
+
+  function renderSourceColumnPicker() {
+    sourceColumnsPanel.innerHTML = '';
+    if (!currentPayload || typeof buildSourceTable !== 'function') return;
+    const table = buildSourceTable(currentPayload, { maxColumns: null });
+    if (!table.columns.length) {
+      const empty = document.createElement('p');
+      empty.className = 'source-columns__empty';
+      empty.textContent = 'No _source columns in this response.';
+      sourceColumnsPanel.appendChild(empty);
+      return;
+    }
+    const fragment = document.createDocumentFragment();
+    table.columns.forEach((column, position) => {
+      const label = document.createElement('label');
+      label.className = 'source-columns__item';
+      const checkbox = document.createElement('input');
+      checkbox.type = 'checkbox';
+      checkbox.dataset.sourceColumn = column.path;
+      checkbox.checked = !sourceHiddenColumns.has(column.path);
+      const name = document.createElement('span');
+      name.className = 'source-columns__name';
+      name.textContent = column.path || '(root)';
+      const meta = document.createElement('span');
+      meta.className = 'source-columns__meta';
+      meta.textContent = `${column.types.join('/')} \u00b7 ${column.hitCount}/${table.hitsWithSource}`
+        + (position >= SOURCE_DEFAULT_VISIBLE_COLUMNS ? ' \u00b7 past first 50' : '');
+      label.appendChild(checkbox);
+      label.appendChild(name);
+      label.appendChild(meta);
+      fragment.appendChild(label);
+    });
+    sourceColumnsPanel.appendChild(fragment);
+  }
+
+  function setupSourceView() {
+    sourceExpandedCells = new Set();
+    sourceSort = null;
+    sourceFilter = '';
+    sourceFilterInput.value = '';
+    sourceHiddenColumns = defaultSourceHiddenColumns();
+    renderSourceColumnPicker();
+  }
+
+  function sourceSortButton(path, label, meta) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'source-sort';
+    button.dataset.sourceSort = path;
+    const sorted = sourceSort && sourceSort.path === path;
+    const arrow = sorted ? (sourceSort.direction === 'asc' ? ' \u25b2' : ' \u25bc') : '';
+    const name = document.createElement('span');
+    name.className = 'source-column__name';
+    name.textContent = label + arrow;
+    button.appendChild(name);
+    if (meta) {
+      const metaSpan = document.createElement('span');
+      metaSpan.className = 'source-column__meta';
+      metaSpan.textContent = meta;
+      button.appendChild(metaSpan);
+    }
+    button.title = sorted
+      ? `Sorted ${sourceSort.direction === 'asc' ? 'ascending' : 'descending'}; activate to ${sourceSort.direction === 'asc' ? 'reverse' : 'clear the sort'}. Nulls and absent fields stay last.`
+      : `Sort by ${label}. Nulls and absent fields stay last.`;
+    return button;
+  }
+
+  function renderSourceTable() {
+    sourceHead.innerHTML = '';
+    sourceBody.innerHTML = '';
+    sourceNote.textContent = '';
+
+    if (!currentPayload || !currentPayload.hits.length
+      || typeof buildSourceTable !== 'function') {
+      sourceCaption.textContent = 'Document _source fields as columns, one hit per row';
+      sourceViewStatus.textContent = '';
+      sourceBody.innerHTML = '<tr><td colspan="3" class="empty-cell">Valid search response data will render here.</td></tr>';
+      return;
+    }
+
+    const table = buildSourceTable(currentPayload, { maxColumns: null });
+    const visibleColumns = table.columns
+      .map((column, position) => ({ column, position }))
+      .filter(({ column }) => !sourceHiddenColumns.has(column.path));
+    const active = simulationActive();
+    const columnWord = table.totalColumnCount === 1 ? 'column' : 'columns';
+    sourceCaption.textContent = table.hitsWithSource
+      ? `${table.totalHitCount} hit${table.totalHitCount === 1 ? '' : 's'} \u00d7 ${visibleColumns.length} of ${table.totalColumnCount} _source ${columnWord}`
+        + (table.hitsWithSource < table.totalHitCount
+          ? ` \u00b7 ${table.totalHitCount - table.hitsWithSource} hit${table.totalHitCount - table.hitsWithSource === 1 ? '' : 's'} without _source`
+          : '')
+        + (active && !sourceSort ? ' \u00b7 in simulated rank order' : '')
+      : 'No _source in this response';
+
+    const notes = [];
+    if (!table.hitsWithSource) {
+      notes.push('These hits carry no _source, so there are no document fields to tabulate. '
+        + 'Re-run the search without _source filtering (or with "_source": true) and paste the new response; '
+        + 'rank, _id, and _score still line up below.');
+    } else if (!table.columns.length) {
+      notes.push('Every _source here is empty, so there are no document fields to tabulate.');
+    }
+    const cappedHidden = table.columns
+      .slice(SOURCE_DEFAULT_VISIBLE_COLUMNS)
+      .filter((column) => sourceHiddenColumns.has(column.path));
+    if (cappedHidden.length) {
+      notes.push(`+${cappedHidden.length} more column${cappedHidden.length === 1 ? '' : 's'} hidden past the first ${SOURCE_DEFAULT_VISIBLE_COLUMNS} (switch them on in Columns): `
+        + `${cappedHidden.map((column) => column.path || '(root)').join(', ')}.`);
+    }
+    sourceNote.textContent = notes.join(' ');
+    sourceNote.hidden = !notes.length;
+
+    const headRow = document.createElement('tr');
+    [['Rank', 'source-fixed source-fixed--rank', '__rank'],
+      ['_id', 'source-fixed source-fixed--id', '__id'],
+      ['_score', 'source-fixed source-fixed--score', '__score']]
+      .forEach(([label, className, path]) => {
+        const th = document.createElement('th');
+        th.scope = 'col';
+        th.className = className;
+        if (sourceSort && sourceSort.path === path) {
+          th.setAttribute('aria-sort', sourceSort.direction === 'asc' ? 'ascending' : 'descending');
+        }
+        th.appendChild(sourceSortButton(path, label, ''));
+        headRow.appendChild(th);
+      });
+    visibleColumns.forEach(({ column }) => {
+      const th = document.createElement('th');
+      th.scope = 'col';
+      th.className = 'source-column';
+      if (sourceSort && sourceSort.path === column.path) {
+        th.setAttribute('aria-sort', sourceSort.direction === 'asc' ? 'ascending' : 'descending');
+      }
+      th.appendChild(sourceSortButton(
+        column.path,
+        column.path || '(root)',
+        `${column.types.join('/')} \u00b7 ${column.hitCount}/${table.hitsWithSource}`
+      ));
+      th.title = `${column.path || '(root)'}: present in ${column.hitCount} of ${table.hitsWithSource} documents with _source; `
+        + `types ${column.types.join(', ')}`;
+      headRow.appendChild(th);
+    });
+    sourceHead.appendChild(headRow);
+
+    const rowByIndex = new Map(table.rows.map((row) => [row.index, row]));
+    const hitByIndex = new Map(currentPayload.hits.map((hit) => [hit.index, hit]));
+    const filteredRows = typeof filterSourceRows === 'function'
+      ? filterSourceRows(table.rows, table.columns, sourceFilter)
+      : table.rows;
+    let orderedRows;
+    if (sourceSort && sourceSort.path.startsWith('__')) {
+      const direction = sourceSort.direction === 'desc' ? -1 : 1;
+      orderedRows = filteredRows.slice().sort((a, b) => {
+        const hitA = hitByIndex.get(a.index);
+        const hitB = hitByIndex.get(b.index);
+        let order = 0;
+        if (sourceSort.path === '__id') {
+          order = hitA.id < hitB.id ? -1 : hitA.id > hitB.id ? 1 : 0;
+        } else if (sourceSort.path === '__score') {
+          order = (hitA.score || 0) - (hitB.score || 0);
+        } else {
+          const rankA = simulationFor(a.index);
+          const rankB = simulationFor(b.index);
+          order = (rankA ? rankA.simulatedRank : a.index)
+            - (rankB ? rankB.simulatedRank : b.index);
+        }
+        return order ? order * direction : a.index - b.index;
+      });
+    } else if (sourceSort && typeof sortSourceRows === 'function') {
+      orderedRows = sortSourceRows(filteredRows, table.columns, sourceSort);
+    } else if (active && simulation) {
+      orderedRows = filteredRows.slice().sort((a, b) => {
+        const left = simulationFor(a.index);
+        const right = simulationFor(b.index);
+        return (left ? left.simulatedRank : 0) - (right ? right.simulatedRank : 0);
+      });
+    } else {
+      orderedRows = filteredRows;
+    }
+    const ordered = orderedRows.map((row) => hitByIndex.get(row.index)).filter(Boolean);
+
+    const statusParts = [
+      `Showing ${ordered.length} of ${table.totalHitCount} row${table.totalHitCount === 1 ? '' : 's'}`,
+      `${visibleColumns.length} of ${table.totalColumnCount} columns`,
+    ];
+    if (sourceSort) {
+      statusParts.push(`sorted by ${sourceSort.path.startsWith('__') ? sourceSort.path.slice(2) : sourceSort.path || '(root)'} ${sourceSort.direction === 'asc' ? 'ascending' : 'descending'}`);
+    }
+    if (sourceFilter.trim()) statusParts.push(`filter "${sourceFilter.trim()}"`);
+    sourceViewStatus.textContent = statusParts.join(' \u00b7 ');
+
+    const fragment = document.createDocumentFragment();
+    ordered.forEach((hit) => {
+      const row = rowByIndex.get(hit.index);
+      const result = simulationFor(hit.index);
+      const tr = document.createElement('tr');
+      tr.dataset.hitIndex = String(hit.index);
+      tr.tabIndex = 0;
+      tr.setAttribute('aria-selected', hit.index === selectedHitIndex ? 'true' : 'false');
+      if (hit.index === selectedHitIndex) tr.classList.add('is-selected');
+      if (!row || !row.hasSource) tr.classList.add('is-muted');
+      tr.setAttribute(
+        'aria-label',
+        `${result ? `Rank ${result.simulatedRank}` : 'Unranked'} ${hit.indexName} / ${hit.id}, score ${numberLabel(hit.score)}`
+        + (row && row.hasSource ? '' : ', no _source')
+      );
+
+      const rankCell = document.createElement('td');
+      rankCell.className = 'source-fixed source-fixed--rank rank-cell';
+      rankCell.textContent = result ? `#${result.simulatedRank}` : '-';
+      if (result) rankCell.title = `Originally #${result.originalRank} by score`;
+      if (active && result && result.rankDelta !== 0) {
+        const move = document.createElement('span');
+        move.className = result.rankDelta > 0 ? 'rank-move is-up' : 'rank-move is-down';
+        move.textContent = ` ${result.rankDelta > 0 ? '\u25b2' : '\u25bc'}${Math.abs(result.rankDelta)}`;
+        rankCell.appendChild(move);
+      }
+      tr.appendChild(rankCell);
+
+      const idCell = document.createElement('td');
+      idCell.className = 'source-fixed source-fixed--id source-id';
+      const idText = document.createElement('span');
+      idText.className = 'source-id__text';
+      idText.textContent = hit.id;
+      idText.title = `${hit.indexName} / ${hit.id}`;
+      idCell.appendChild(idText);
+      if (typeof hit.responseIndex === 'number') {
+        const badge = document.createElement('span');
+        badge.className = 'response-badge';
+        badge.textContent = `response ${hit.responseIndex + 1}`;
+        idCell.appendChild(badge);
+      }
+      if (typeof hit.matched === 'boolean') {
+        const badge = document.createElement('span');
+        badge.className = `matched-badge ${hit.matched ? 'is-matched' : 'is-unmatched'}`;
+        badge.textContent = hit.matched ? 'matched' : 'not matched';
+        idCell.appendChild(badge);
+      }
+      tr.appendChild(idCell);
+
+      const scoreCell = document.createElement('td');
+      scoreCell.className = 'source-fixed source-fixed--score source-score';
+      if (active && result && result.simulatedScore !== null) {
+        scoreCell.textContent = compareNumber(result.simulatedScore) + (result.approximate ? ' \u2020' : '');
+        const was = document.createElement('span');
+        was.className = 'source-score__was';
+        was.textContent = `was ${compareNumber(result.originalScore)}`;
+        scoreCell.appendChild(was);
+      } else {
+        scoreCell.textContent = numberLabel(hit.score);
+      }
+      tr.appendChild(scoreCell);
+
+      visibleColumns.forEach(({ column, position }) => {
+        const td = document.createElement('td');
+        renderSourceCell(td, row ? row.cells[position] : null, column, hit);
+        tr.appendChild(td);
+      });
+
+      fragment.appendChild(tr);
+    });
+    if (!ordered.length) {
+      const tr = document.createElement('tr');
+      const td = document.createElement('td');
+      td.colSpan = 3 + visibleColumns.length;
+      td.className = 'empty-cell source-empty';
+      td.textContent = `No rows match the filter "${sourceFilter.trim()}". Clear it or reset the view.`;
+      tr.appendChild(td);
+      fragment.appendChild(tr);
+    }
+    sourceBody.appendChild(fragment);
+  }
+
+
+  // ---------------------------------------------------------------------------
+  // Selected document detail.
+  //
+  // The Source Table compares documents field by field; this panel reads one
+  // document whole. It reuses flattenSource with a deeper cap than the table
+  // (a single document can afford the rows) and the same cell renderer, so
+  // badges, missing-vs-null, and in-cell JSON expansion behave identically,
+  // and expanding a collapsed value here expands it in the table too (the
+  // expanded-cell key is shared). Selection is the shared selectedHitIndex:
+  // picking a row anywhere updates this panel, and the explain panels below
+  // explain the same hit.
+  // ---------------------------------------------------------------------------
+
+  function renderSourceDetail() {
+    sourceDetailBody.innerHTML = '';
+    const hit = currentPayload && selectedHitIndex >= 0
+      ? currentPayload.hits[selectedHitIndex]
+      : null;
+
+    if (!hit) {
+      sourceDetailCaption.textContent = 'Select a hit in the Source Table to read its full _source';
+      sourceDetailBody.innerHTML = '<tr><td colspan="2" class="empty-cell">Valid search response data will render here.</td></tr>';
+      return;
+    }
+
+    const badges = [];
+    if (typeof hit.responseIndex === 'number') badges.push(`response ${hit.responseIndex + 1}`);
+    if (typeof hit.matched === 'boolean') badges.push(hit.matched ? 'matched' : 'not matched');
+    const explainNote = hit.hasExplanation
+      ? 'its explain tree is below'
+      : 'no _explanation on this hit';
+
+    if (hit.source === undefined || typeof flattenSource !== 'function') {
+      sourceDetailCaption.textContent = `${hit.indexName} / ${hit.id}`
+        + (badges.length ? ` \u00b7 ${badges.join(' \u00b7 ')}` : '')
+        + ` \u00b7 score ${numberLabel(hit.score)} \u00b7 ${explainNote}`;
+      const tr = document.createElement('tr');
+      const td = document.createElement('td');
+      td.colSpan = 2;
+      td.className = 'empty-cell source-detail-empty';
+      td.textContent = 'This hit carries no _source. Re-run the search without _source filtering '
+        + '(or with "_source": true) to read the document here.';
+      tr.appendChild(td);
+      sourceDetailBody.appendChild(tr);
+      return;
+    }
+
+    const cells = flattenSource(hit.source, { maxDepth: 10 });
+    sourceDetailCaption.textContent = `${hit.indexName} / ${hit.id}`
+      + (badges.length ? ` \u00b7 ${badges.join(' \u00b7 ')}` : '')
+      + ` \u00b7 score ${numberLabel(hit.score)}`
+      + ` \u00b7 ${cells.length} field${cells.length === 1 ? '' : 's'} \u00b7 ${explainNote}`;
+
+    if (!cells.length) {
+      const tr = document.createElement('tr');
+      const td = document.createElement('td');
+      td.colSpan = 2;
+      td.className = 'empty-cell source-detail-empty';
+      td.textContent = 'This document\u2019s _source is empty ({}).';
+      tr.appendChild(td);
+      sourceDetailBody.appendChild(tr);
+      return;
+    }
+
+    const fragment = document.createDocumentFragment();
+    cells.forEach((cell) => {
+      const tr = document.createElement('tr');
+      // Indent by path depth (escaped dots are field-name dots, not depth).
+      const depth = cell.path ? cell.path.replace(/\\\./g, '').split('.').length - 1 : 0;
+      tr.style.setProperty('--source-depth', String(Math.min(depth, 6)));
+
+      const field = document.createElement('th');
+      field.scope = 'row';
+      field.className = 'source-detail-field';
+      field.textContent = cell.path || '(root)';
+      field.title = `${cell.path || '(root)'} (${cell.type})`;
+      tr.appendChild(field);
+
+      const value = document.createElement('td');
+      renderSourceCell(value, cell, { path: cell.path }, hit);
+      value.classList.add('source-detail-value');
+      tr.appendChild(value);
+      fragment.appendChild(tr);
+    });
+    sourceDetailBody.appendChild(fragment);
   }
 
   // ---------------------------------------------------------------------------
@@ -1171,6 +1668,8 @@
       renderTable([]);
       renderChart([]);
       renderHitOverview(currentPayload);
+      renderSourceTable();
+      renderSourceDetail();
       renderHeatmap();
       return;
     }
@@ -1185,6 +1684,8 @@
     renderTable(currentRows);
     renderChart(currentRows);
     renderHitOverview(currentPayload);
+    renderSourceTable();
+    renderSourceDetail();
     renderHeatmap();
   }
 
@@ -1357,6 +1858,9 @@
     simulatorFields.innerHTML = '';
     simulatorPanel.hidden = true;
     simulatorReset.disabled = true;
+    setupSourceView();
+    renderSourceTable();
+    renderSourceDetail();
     renderHeatmap();
   }
 
@@ -1397,7 +1901,10 @@
     try {
       return buildShareText(readInput(raw).raw, { includeSource: includeSource.checked });
     } catch (error) {
-      return raw;
+      // Unparseable input gets no share link at all. Falling back to the raw
+      // paste would put document _source into the URL even with the include
+      // box unticked, because stripping needs the parsed shape.
+      return '';
     }
   }
 
@@ -1428,6 +1935,10 @@
 
   function updateShareUrl() {
     const url = new URL(window.location.href);
+    // State lives only in the # fragment, which is never sent to a server.
+    // Drop any query string we arrived with so nothing rides along in the
+    // part of the URL that would be sent.
+    url.search = '';
     const text = shareText();
 
     if (!text) {
@@ -1440,6 +1951,7 @@
     }
 
     const candidate = new URL(window.location.href);
+    candidate.search = '';
     candidate.hash = `state=${encodeState()}`;
     const length = candidate.href.length;
 
@@ -1448,7 +1960,10 @@
       shareUrl.value = '';
       setCopyLinkState(false);
       setShareStatus(
-        `This response makes a ${length.toLocaleString()}-character link; links are limited to ${MAX_SHARE_URL.toLocaleString()}. Use Copy JSON or Download JSON to hand it over instead.`,
+        `This response makes a ${length.toLocaleString()}-character link; links are limited to ${MAX_SHARE_URL.toLocaleString()}. `
+        + (includeSource.checked
+          ? 'Untick "Include document _source" to shrink it, or use Copy JSON / Download JSON instead.'
+          : 'Use Copy JSON or Download JSON to hand it over instead.'),
         true
       );
       history.replaceState(null, '', url.href);
@@ -1457,10 +1972,14 @@
 
     setCopyLinkState(true);
     shareUrl.value = candidate.href;
+    const longNote = length > LONG_SHARE_URL
+      ? ` Long link: some messengers and mail clients truncate past ${LONG_SHARE_URL.toLocaleString()} characters.`
+      : '';
     setShareStatus(
       includeSource.checked
-        ? `Link: ${length.toLocaleString()} characters, document _source included`
-        : `Link: ${length.toLocaleString()} characters, document _source left out`
+        ? `Link: ${length.toLocaleString()} characters, document _source included \u2014 anyone with this link can read the documents.${longNote}`
+        : `Link: ${length.toLocaleString()} characters, document _source left out.${longNote}`,
+      includeSource.checked || length > LONG_SHARE_URL
     );
     history.replaceState(null, '', candidate.href);
   }
@@ -1507,6 +2026,7 @@
           failedCount ? 'warn' : 'ok'
         );
       }
+      setupSourceView();
       setupSimulator(payload);
       renderSelectedHit();
       compareAIndex = -1;
@@ -1686,6 +2206,89 @@
 
   heatmapBody.addEventListener('keydown', (event) => {
     if (event.key !== 'Enter' && event.key !== ' ') return;
+    const row = event.target.closest('tr[data-hit-index]');
+    if (!row) return;
+    event.preventDefault();
+    selectHit(Number(row.dataset.hitIndex));
+  });
+
+  sourceFilterInput.addEventListener('input', () => {
+    sourceFilter = sourceFilterInput.value;
+    renderSourceTable();
+  });
+
+  sourceColumnsToggle.addEventListener('click', () => {
+    const open = sourceColumnsPanel.hidden;
+    sourceColumnsPanel.hidden = !open;
+    sourceColumnsToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+  });
+
+  sourceColumnsPanel.addEventListener('change', (event) => {
+    const checkbox = event.target.closest('input[data-source-column]');
+    if (!checkbox) return;
+    if (checkbox.checked) sourceHiddenColumns.delete(checkbox.dataset.sourceColumn);
+    else sourceHiddenColumns.add(checkbox.dataset.sourceColumn);
+    renderSourceTable();
+  });
+
+  sourceViewReset.addEventListener('click', () => {
+    setupSourceView();
+    renderSourceTable();
+  });
+
+  sourceHead.addEventListener('click', (event) => {
+    const button = event.target.closest('button[data-source-sort]');
+    if (!button) return;
+    const path = button.dataset.sourceSort;
+    if (!sourceSort || sourceSort.path !== path) {
+      sourceSort = { path, direction: 'asc' };
+    } else if (sourceSort.direction === 'asc') {
+      sourceSort = { path, direction: 'desc' };
+    } else {
+      sourceSort = null;
+    }
+    renderSourceTable();
+    const restored = sourceHead.querySelector(
+      `button[data-source-sort="${path.replace(/["\\]/g, '\\$&')}"]`
+    );
+    if (restored) restored.focus({ preventScroll: true });
+  });
+
+  sourceBody.addEventListener('click', (event) => {
+    const toggle = event.target.closest('button[data-source-cell]');
+    if (toggle) {
+      const key = toggle.dataset.sourceCell;
+      if (sourceExpandedCells.has(key)) sourceExpandedCells.delete(key);
+      else sourceExpandedCells.add(key);
+      renderSourceTable();
+      renderSourceDetail();
+      const restored = sourceBody.querySelector(
+        `button[data-source-cell="${key.replace(/["\\]/g, '\\$&')}"]`
+      );
+      if (restored) restored.focus({ preventScroll: true });
+      return;
+    }
+    const row = event.target.closest('tr[data-hit-index]');
+    if (row) selectHit(Number(row.dataset.hitIndex));
+  });
+
+  sourceDetailBody.addEventListener('click', (event) => {
+    const toggle = event.target.closest('button[data-source-cell]');
+    if (!toggle) return;
+    const key = toggle.dataset.sourceCell;
+    if (sourceExpandedCells.has(key)) sourceExpandedCells.delete(key);
+    else sourceExpandedCells.add(key);
+    renderSourceTable();
+    renderSourceDetail();
+    const restored = sourceDetailBody.querySelector(
+      `button[data-source-cell="${key.replace(/["\\]/g, '\\$&')}"]`
+    );
+    if (restored) restored.focus({ preventScroll: true });
+  });
+
+  sourceBody.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter' && event.key !== ' ') return;
+    if (event.target.closest('button[data-source-cell]')) return;
     const row = event.target.closest('tr[data-hit-index]');
     if (!row) return;
     event.preventDefault();

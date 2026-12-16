@@ -175,7 +175,8 @@ p {
 }
 
 .share__status.is-warning {
-  color: var(--danger);
+  color: #8a5a00;
+  font-weight: 650;
 }
 
 .share__option {
@@ -1659,5 +1660,501 @@ td:nth-child(3) {
   .icicle-cell {
     padding: 3px 5px;
     font-size: 0.74rem;
+  }
+}
+
+/* Source Table: hits as rows, _source fields as columns. Rank/_id/_score
+   are pinned while document fields scroll sideways. Separate borders keep
+   sticky cells opaque and aligned; every pinned cell carries its own
+   background so scrolled content never shows through. */
+.source-table-wrap {
+  max-height: 560px;
+}
+
+.source-table {
+  min-width: 760px;
+  border-collapse: separate;
+  border-spacing: 0;
+}
+
+.source-table th,
+.source-table td {
+  border-bottom: 1px solid var(--line);
+  border-right: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.source-table thead th {
+  z-index: 4;
+  vertical-align: bottom;
+}
+
+.source-table .source-fixed {
+  position: sticky;
+  z-index: 2;
+}
+
+.source-table thead .source-fixed {
+  z-index: 5;
+}
+
+.source-table .source-fixed--rank {
+  left: 0;
+  width: 64px;
+  min-width: 64px;
+  max-width: 64px;
+}
+
+.source-table .source-fixed--id {
+  left: 64px;
+  width: 180px;
+  min-width: 180px;
+  max-width: 180px;
+}
+
+.source-table .source-fixed--score {
+  left: 244px;
+  width: 110px;
+  min-width: 110px;
+  max-width: 110px;
+  box-shadow: 1px 0 0 var(--line);
+}
+
+.source-table tbody tr[data-hit-index] {
+  cursor: pointer;
+}
+
+.source-table tbody tr[data-hit-index]:hover td {
+  background: #f4fbfa;
+}
+
+.source-table tbody tr[data-hit-index]:focus-visible {
+  outline: 3px solid rgba(15, 118, 110, 0.35);
+  outline-offset: -3px;
+}
+
+.source-table tbody tr.is-selected td {
+  background: #e6f5f2;
+}
+
+.source-table tbody tr.is-selected td:first-child {
+  box-shadow: inset 4px 0 0 var(--accent);
+}
+
+.source-table tbody tr.is-muted {
+  color: var(--muted);
+}
+
+.source-id__text {
+  display: block;
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.source-id .response-badge,
+.source-id .matched-badge {
+  margin-left: 0;
+  margin-right: 6px;
+}
+
+.source-score {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.source-score__was {
+  display: block;
+  color: var(--muted);
+  font-size: 0.76rem;
+}
+
+.source-column__name {
+  display: block;
+  overflow-wrap: anywhere;
+  text-transform: none;
+  font-size: 0.85rem;
+}
+
+.source-column__meta {
+  display: block;
+  color: var(--muted);
+  font-size: 0.72rem;
+  font-weight: 550;
+  text-transform: none;
+}
+
+.source-cell {
+  min-width: 120px;
+  max-width: 280px;
+}
+
+.source-cell__text {
+  display: block;
+  max-width: 256px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.source-cell.is-number {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.source-cell.is-missing {
+  background: repeating-linear-gradient(
+    -45deg,
+    var(--surface) 0,
+    var(--surface) 6px,
+    var(--surface-muted) 6px,
+    var(--surface-muted) 12px
+  );
+  color: var(--muted);
+  text-align: center;
+}
+
+.source-table tbody tr.is-selected td.is-missing {
+  background: repeating-linear-gradient(
+    -45deg,
+    #e6f5f2 0,
+    #e6f5f2 6px,
+    #d7ece8 6px,
+    #d7ece8 12px
+  );
+}
+
+.source-badge {
+  display: inline-block;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--surface-muted);
+  color: #344255;
+  font-size: 0.78rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.source-badge.is-boolean {
+  background: #e6f5f2;
+  color: var(--accent-strong);
+}
+
+.source-badge.is-null,
+.source-badge.is-empty {
+  color: var(--muted);
+  font-style: italic;
+}
+
+.source-expand {
+  min-height: 30px;
+  padding: 2px 10px;
+  font-size: 0.82rem;
+  white-space: nowrap;
+}
+
+.source-json {
+  max-width: 340px;
+  max-height: 220px;
+  margin: 8px 0 0;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  padding: 8px;
+  background: #fbfcfe;
+  font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  font-size: 0.78rem;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.source-note {
+  padding: 12px 16px;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+
+.source-note[hidden] {
+  display: none;
+}
+
+@media (min-width: 900px) {
+  .source-panel {
+    grid-column: 1 / -1;
+  }
+}
+
+/* Phones keep the table a table (see the Source Table comment in app.js):
+   the pinned rank/_id/_score block shrinks to 44 + 112 + 72 = 228px so at
+   375px (about 345px of panel) the first document column still peeks in,
+   and the rest scrolls sideways inside the panel, never the page. */
+@media (max-width: 680px) {
+  .source-table {
+    min-width: 640px;
+    font-size: 0.82rem;
+  }
+
+  .source-table th,
+  .source-table td {
+    padding: 7px 8px;
+  }
+
+  .source-table .source-fixed--rank {
+    width: 44px;
+    min-width: 44px;
+    max-width: 44px;
+  }
+
+  .source-table .source-fixed--id {
+    left: 44px;
+    width: 112px;
+    min-width: 112px;
+    max-width: 112px;
+  }
+
+  .source-table .source-fixed--score {
+    left: 156px;
+    width: 72px;
+    min-width: 72px;
+    max-width: 72px;
+  }
+
+  .source-cell {
+    min-width: 110px;
+    max-width: 200px;
+  }
+
+  .source-cell__text {
+    max-width: 184px;
+  }
+
+  .source-expand {
+    min-height: 44px;
+  }
+
+  .source-json {
+    max-width: 260px;
+  }
+}
+
+/* Source Table view controls: filter, column picker, reset. View state is
+   ephemeral (not in share links), so the toolbar is plain local state. */
+.source-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--line);
+}
+
+.source-filter {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 260px;
+  min-width: 0;
+  color: var(--muted);
+  font-size: 0.85rem;
+  font-weight: 650;
+}
+
+.source-filter input {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 38px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  padding: 0 10px;
+  background: var(--surface);
+  color: var(--text);
+}
+
+.source-filter input:focus {
+  outline: 3px solid rgba(15, 118, 110, 0.22);
+  outline-offset: 2px;
+}
+
+.source-view-status {
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+
+.source-columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 4px 16px;
+  max-height: 240px;
+  overflow: auto;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface-muted);
+}
+
+.source-columns[hidden] {
+  display: none;
+}
+
+.source-columns__item {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  min-width: 0;
+  padding: 3px 0;
+  cursor: pointer;
+}
+
+.source-columns__item input {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.source-columns__name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 650;
+  font-size: 0.88rem;
+}
+
+.source-columns__meta {
+  color: var(--muted);
+  font-size: 0.76rem;
+  white-space: nowrap;
+}
+
+.source-columns__empty {
+  color: var(--muted);
+  font-size: 0.88rem;
+}
+
+.source-sort {
+  display: block;
+  width: 100%;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.source-sort:hover {
+  background: transparent;
+  color: var(--accent-strong);
+}
+
+.source-sort:focus-visible {
+  outline: 3px solid rgba(15, 118, 110, 0.35);
+  outline-offset: 2px;
+}
+
+.source-empty {
+  height: 120px;
+}
+
+@media (max-width: 680px) {
+  .source-toolbar {
+    padding: 10px 12px;
+  }
+
+  .source-filter {
+    flex-basis: 100%;
+  }
+
+  .source-filter input {
+    min-height: 44px;
+  }
+
+  .source-columns {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 10px 12px;
+  }
+
+  .source-columns__item {
+    min-height: 36px;
+    align-items: center;
+  }
+}
+
+/* Layout: documents first, explain below. The Source Table sits directly
+   under the input and the selected document under it; the summary, cause
+   badge, and explain panels follow. Both source panels are full width at
+   every size because a document table earns its width. */
+.source-panel,
+.source-detail-panel {
+  margin-top: 16px;
+}
+
+.source-detail-wrap {
+  max-height: 480px;
+}
+
+.source-detail-table {
+  min-width: 0;
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: 0;
+}
+
+.source-detail-table th:first-child {
+  width: 34%;
+}
+
+.source-detail-table th,
+.source-detail-table td {
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.source-detail-field {
+  position: static;
+  padding-left: calc(12px + var(--source-depth, 0) * 16px);
+  background: var(--surface-muted);
+  color: #344255;
+  font-size: 0.88rem;
+  text-transform: none;
+  overflow-wrap: anywhere;
+  vertical-align: top;
+}
+
+.source-detail-value {
+  min-width: 0;
+  max-width: none;
+}
+
+.source-detail-value .source-cell__text {
+  max-width: none;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.source-detail-value .source-json {
+  max-width: 100%;
+}
+
+.source-detail-empty {
+  height: 120px;
+}
+
+@media (max-width: 680px) {
+  .source-detail-table th:first-child {
+    width: 40%;
+  }
+
+  .source-detail-field {
+    padding-left: calc(8px + var(--source-depth, 0) * 10px);
+    font-size: 0.82rem;
   }
 }
