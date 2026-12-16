@@ -53,10 +53,10 @@ describe('sample registry', () => {
       'quick scenarios must lead the picker'
     );
 
-    assert.strictEqual(samples.length, fixtures.length + 4 + quick.length);
+    assert.strictEqual(samples.length, fixtures.length + 6 + quick.length);
     assert.strictEqual(
       samples.filter((sample) => sample.group === 'Advanced / Test Fixtures').length,
-      fixtures.length + 4,
+      fixtures.length + 6,
       'every existing sample moves under Advanced / Test Fixtures'
     );
 
@@ -84,14 +84,18 @@ describe('sample registry', () => {
     samples.forEach((sample) => {
       const payload = normalizeExplainPayload(sample.payload);
       assert.ok(
-        ['search-response', 'bare-explain', 'explain-response'].includes(payload.kind),
+        ['search-response', 'bare-explain', 'explain-response', 'msearch-response'].includes(payload.kind),
         `${sample.id} kind`
       );
       assert.ok(payload.hits.length > 0, `${sample.id} has no hits`);
-      assert.ok(
-        payload.hits.some((hit) => hit.hasExplanation),
-        `${sample.id} must expose at least one explained hit`
-      );
+      // The no-explain sample exists to show the guidance state, so it is
+      // the one sample allowed to carry no explanation at all.
+      if (sample.id !== 'search-without-explain') {
+        assert.ok(
+          payload.hits.some((hit) => hit.hasExplanation),
+          `${sample.id} must expose at least one explained hit`
+        );
+      }
 
       const explained = explainedHits(sample);
       explained.forEach((hit) => {
@@ -242,5 +246,32 @@ describe('_explain endpoint samples', () => {
     assert.strictEqual(payload.hits[0].rootScore, 0);
     assert.strictEqual(payload.hits[0].rootDescription, 'No matching clause');
     assert.strictEqual(payload.selectedIndex, 0);
+  });
+});
+
+describe('input trap samples', () => {
+  it('shows _msearch hits tagged by response with the failure counted', () => {
+    const sample = samples.find((entry) => entry.id === 'msearch-two-queries');
+    assert.ok(sample, 'msearch-two-queries is missing');
+
+    const payload = normalizeExplainPayload(sample.payload);
+    assert.strictEqual(payload.kind, 'msearch-response');
+    assert.strictEqual(payload.responseCount, 3);
+    assert.strictEqual(payload.hits.length, 2);
+    assert.deepStrictEqual(payload.hits.map((hit) => hit.responseIndex), [0, 1]);
+    assert.strictEqual(payload.failedResponses.length, 1);
+    assert.strictEqual(payload.failedResponses[0].responseIndex, 2);
+    assert.ok(payload.hits.every((hit) => hit.hasExplanation));
+  });
+
+  it('shows a search response with hits but no explanations', () => {
+    const sample = samples.find((entry) => entry.id === 'search-without-explain');
+    assert.ok(sample, 'search-without-explain is missing');
+
+    const payload = normalizeExplainPayload(sample.payload);
+    assert.strictEqual(payload.kind, 'search-response');
+    assert.strictEqual(payload.hits.length, 2);
+    assert.strictEqual(payload.hits.filter((hit) => hit.hasExplanation).length, 0);
+    assert.strictEqual(payload.selectedIndex, -1);
   });
 });

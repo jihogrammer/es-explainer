@@ -86,6 +86,41 @@
     if (type) errorMessage.classList.add(`is-${type}`);
   }
 
+  // The most common first paste is a response that was run without explain:
+  // it parses, the hits render, and nothing else can happen. That state gets
+  // a warning with the fix in it — and a button that copies the fragment to
+  // add to the request body — instead of a green success line over an
+  // empty page.
+  function setNoExplainGuidance(hitCount) {
+    errorMessage.className = 'message is-warn';
+    errorMessage.textContent = '';
+
+    const text = document.createElement('span');
+    text.textContent = `No explanations in this response (${hitCount} hit${hitCount === 1 ? '' : 's'} shown below as returned). `
+      + 'It was probably run without explain: add "explain": true to the request body, run it again, and paste the new response.';
+    errorMessage.appendChild(text);
+
+    const copy = document.createElement('button');
+    copy.type = 'button';
+    copy.className = 'secondary message__copy';
+    copy.textContent = 'Copy "explain": true';
+    copy.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText('"explain": true');
+      } catch (err) {
+        const helper = document.createElement('textarea');
+        helper.value = '"explain": true';
+        document.body.appendChild(helper);
+        helper.select();
+        document.execCommand('copy');
+        helper.remove();
+      }
+      copy.textContent = 'Copied';
+      window.setTimeout(() => { copy.textContent = 'Copy "explain": true'; }, 1600);
+    });
+    errorMessage.appendChild(copy);
+  }
+
   /**
    * A parse error is written the way a compiler writes it: the position, the
    * line that failed, and a caret under the column, so a bad paste can be fixed
@@ -351,9 +386,14 @@
     }
 
     const active = simulationActive();
+    const failedCount = Array.isArray(payload.failedResponses) ? payload.failedResponses.length : 0;
+    const origin = payload.kind === 'msearch-response'
+      ? ` from ${payload.responseCount} _msearch response${payload.responseCount === 1 ? '' : 's'}`
+        + (failedCount ? ` (${failedCount} failed and skipped)` : '')
+      : '';
     overviewCaption.textContent = active
-      ? `${payload.hits.length} hit${payload.hits.length === 1 ? '' : 's'} in simulated order; ranks move against the original scores`
-      : `${payload.hits.length} hit${payload.hits.length === 1 ? '' : 's'} parsed from the response`;
+      ? `${payload.hits.length} hit${payload.hits.length === 1 ? '' : 's'}${origin} in simulated order; ranks move against the original scores`
+      : `${payload.hits.length} hit${payload.hits.length === 1 ? '' : 's'} parsed${origin || ' from the response'}`;
 
     const ordered = active && simulation
       ? payload.hits.slice().sort((a, b) => {
@@ -405,6 +445,15 @@
 
       tr.children[1].textContent = hit.indexName;
       tr.children[2].textContent = hit.id;
+      if (typeof hit.responseIndex === 'number') {
+        // Hits from different _msearch responses answered different
+        // queries; the badge keeps that origin next to the _id, the same
+        // place the matched badge rides for _explain responses.
+        const badge = document.createElement('span');
+        badge.className = 'response-badge';
+        badge.textContent = `response ${hit.responseIndex + 1}`;
+        tr.children[2].appendChild(badge);
+      }
       if (typeof hit.matched === 'boolean') {
         const badge = document.createElement('span');
         badge.className = `matched-badge ${hit.matched ? 'is-matched' : 'is-unmatched'}`;
@@ -438,6 +487,7 @@
       tr.setAttribute(
         'aria-label',
         `${result ? `Rank ${result.simulatedRank}` : 'Unranked'} ${hit.indexName} / ${hit.id}, `
+        + (typeof hit.responseIndex === 'number' ? `response ${hit.responseIndex + 1}, ` : '')
         + (typeof hit.matched === 'boolean' ? `${hit.matched ? 'matched' : 'not matched'}, ` : '')
         + `score ${numberLabel(hit.score)}`
         + (result && result.simulatedScore !== null
@@ -553,7 +603,8 @@
       id.textContent = row.id + (row.approximate ? ' \u2020' : '');
       const index = document.createElement('span');
       index.className = 'heatmap-hit__index';
-      index.textContent = row.indexName;
+      index.textContent = row.indexName
+        + (typeof row.responseIndex === 'number' ? ` \u00b7 response ${row.responseIndex + 1}` : '');
       hitCell.appendChild(rank);
       hitCell.appendChild(id);
       hitCell.appendChild(index);
@@ -1433,15 +1484,29 @@
       selectedHitIndex = payload.selectedIndex;
       inputStatus.textContent = payload.kind === 'search-response'
         ? 'Parsed search response'
-        : payload.kind === 'explain-response'
-          ? 'Parsed _explain response'
-          : payload.kind === 'single-hit'
-            ? 'Parsed single hit'
-            : 'Parsed bare explain object';
+        : payload.kind === 'msearch-response'
+          ? 'Parsed _msearch response'
+          : payload.kind === 'explain-response'
+            ? 'Parsed _explain response'
+            : payload.kind === 'single-hit'
+              ? 'Parsed single hit'
+              : 'Parsed bare explain object';
       const explainedCount = payload.hits.filter((hit) => hit.hasExplanation).length;
-      const noteText = parseNoteText(parsed.notes);
-      const summaryText = `Rendered ${payload.hits.length} hit${payload.hits.length === 1 ? '' : 's'} with ${explainedCount} explanation${explainedCount === 1 ? '' : 's'}.`;
-      setMessage(noteText ? `${summaryText} (${noteText})` : summaryText, 'ok');
+      const failedCount = Array.isArray(payload.failedResponses) ? payload.failedResponses.length : 0;
+      if (payload.hits.length > 0 && explainedCount === 0) {
+        setNoExplainGuidance(payload.hits.length);
+      } else {
+        const noteText = parseNoteText(parsed.notes);
+        const failedText = failedCount
+          ? `${failedCount} of ${payload.responseCount} _msearch responses failed and ${failedCount === 1 ? 'was' : 'were'} skipped.`
+          : '';
+        const summaryText = `Rendered ${payload.hits.length} hit${payload.hits.length === 1 ? '' : 's'} with ${explainedCount} explanation${explainedCount === 1 ? '' : 's'}.`
+          + (failedText ? ` ${failedText}` : '');
+        setMessage(
+          noteText ? `${summaryText} (${noteText})` : summaryText,
+          failedCount ? 'warn' : 'ok'
+        );
+      }
       setupSimulator(payload);
       renderSelectedHit();
       compareAIndex = -1;

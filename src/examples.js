@@ -180,6 +180,94 @@
       },
     },
     {
+      id: 'msearch-two-queries',
+      label: '_msearch · two queries, one failed',
+      group: advanced,
+      description:
+        'A POST /_msearch response: two queries answered at once, a third failed and was skipped. Hits keep a response badge showing which query they came from, and the simulator, heatmap, and icicle work across all of them.',
+      payload: {
+        took: 9,
+        responses: [
+          {
+            took: 5,
+            timed_out: false,
+            _shards: { total: 1, successful: 1, skipped: 0, failed: 0 },
+            hits: {
+              total: { value: 1, relation: 'eq' },
+              max_score: 1.5053161,
+              hits: [
+                {
+                  _index: 'articles',
+                  _id: '1234',
+                  _score: 1.5053161,
+                  _source: { title: 'Elasticsearch explain API basics' },
+                  _explanation: baseExplain,
+                },
+              ],
+            },
+          },
+          {
+            took: 4,
+            timed_out: false,
+            _shards: { total: 1, successful: 1, skipped: 0, failed: 0 },
+            hits: {
+              total: { value: 1, relation: 'eq' },
+              max_score: 0.2876821,
+              hits: [
+                {
+                  _index: 'articles',
+                  _id: '5678',
+                  _score: 0.2876821,
+                  _source: { title: 'Observability query notes' },
+                  _explanation: missingExplain,
+                },
+              ],
+            },
+          },
+          {
+            error: {
+              root_cause: [
+                { type: 'parsing_exception', reason: 'Unknown key [explainn] for a START_OBJECT in [query].' },
+              ],
+              type: 'parsing_exception',
+              reason: 'Unknown key [explainn] for a START_OBJECT in [query].',
+            },
+            status: 400,
+          },
+        ],
+      },
+    },
+    {
+      id: 'search-without-explain',
+      label: 'search · no explain (guidance)',
+      group: advanced,
+      description:
+        'What a response looks like when the search ran without "explain": true — hits but no explanations. Instead of an empty success, the page says what to add to the request and offers the fragment to copy.',
+      payload: {
+        took: 3,
+        timed_out: false,
+        _shards: { total: 1, successful: 1, skipped: 0, failed: 0 },
+        hits: {
+          total: { value: 2, relation: 'eq' },
+          max_score: 1.5053161,
+          hits: [
+            {
+              _index: 'articles',
+              _id: '1234',
+              _score: 1.5053161,
+              _source: { title: 'Elasticsearch explain API basics' },
+            },
+            {
+              _index: 'articles',
+              _id: '5678',
+              _score: 0.2876821,
+              _source: { title: 'Observability query notes' },
+            },
+          ],
+        },
+      },
+    },
+    {
       id: 'explain-endpoint-unmatched',
       label: '_explain · one document, not matched',
       group: advanced,
