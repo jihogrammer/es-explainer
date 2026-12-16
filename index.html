@@ -11,7 +11,7 @@
       <header class="app__header">
         <div>
           <h1>ES Explainer</h1>
-          <p>Paste an Elasticsearch search response with explain data to inspect hits, scoring nodes, symbolic equations, and score charts.</p>
+          <p>Paste an Elasticsearch search response to read its documents as a table, then see which clauses produced each score.</p>
         </div>
         <div class="share">
           <div class="share__actions">
@@ -23,7 +23,7 @@
           <p id="share-status" class="share__status" aria-live="polite"></p>
           <label class="share__option">
             <input id="include-source" type="checkbox">
-            <span>Include document _source in links</span>
+            <span>Include document _source in links &mdash; anyone with the link can read the documents</span>
           </label>
         </div>
       </header>
@@ -52,6 +52,60 @@
         ></textarea>
         <div id="error-message" class="message" role="status" aria-live="polite"></div>
       </section>
+
+      <article class="panel source-panel" id="source-panel">
+        <div class="panel-heading">
+          <div>
+            <h2>Source Table</h2>
+            <p id="source-caption">Document _source fields as columns, one hit per row</p>
+          </div>
+        </div>
+        <div class="source-toolbar">
+          <label class="source-filter">
+            <span>Filter</span>
+            <input id="source-filter" type="search" placeholder="Any field value, _id, or index" aria-label="Filter source table rows by any field value">
+          </label>
+          <button id="source-columns-toggle" type="button" class="secondary" aria-expanded="false" aria-controls="source-columns">Columns</button>
+          <button id="source-view-reset" type="button" class="secondary">Reset view</button>
+          <span id="source-view-status" class="source-view-status" aria-live="polite"></span>
+        </div>
+        <div id="source-columns" class="source-columns" hidden></div>
+        <div class="table-wrap source-table-wrap">
+          <table class="source-table" id="source-table" aria-describedby="source-caption source-note">
+            <thead id="source-head"></thead>
+            <tbody id="source-body">
+              <tr>
+                <td colspan="3" class="empty-cell">Valid search response data will render here.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="source-note" id="source-note"></p>
+      </article>
+
+      <article class="panel source-detail-panel" id="source-detail-panel">
+        <div class="panel-heading">
+          <div>
+            <h2>Selected Document</h2>
+            <p id="source-detail-caption">Select a hit in the Source Table to read its full _source</p>
+          </div>
+        </div>
+        <div class="table-wrap source-detail-wrap">
+          <table class="source-detail-table" aria-describedby="source-detail-caption">
+            <thead>
+              <tr>
+                <th scope="col">Field</th>
+                <th scope="col">Value</th>
+              </tr>
+            </thead>
+            <tbody id="source-detail-body">
+              <tr>
+                <td colspan="2" class="empty-cell">Valid search response data will render here.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </article>
 
       <section class="summary" aria-label="Explain summary">
         <div>

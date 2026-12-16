@@ -73,6 +73,33 @@
     ],
   };
 
+
+  // A wide document for the Source Table column controls: 30 fields, some
+  // missing from some hits, mixed types. Built here so the field list stays
+  // readable instead of three hand-written 30-key objects.
+  const wideFields = [
+    'title', 'subtitle', 'slug', 'status', 'category', 'locale', 'author_name',
+    'author_team', 'editor', 'published_at', 'updated_at', 'views', 'likes',
+    'comments', 'rating', 'reading_minutes', 'word_count', 'featured',
+    'paywalled', 'region', 'country', 'city', 'latitude', 'longitude',
+    'price', 'currency', 'stock', 'sku', 'brand', 'channel',
+  ];
+  function wideSource(overrides, omit) {
+    const source = {};
+    wideFields.forEach((field, i) => {
+      source[field] = `${field}-${i + 1}`;
+    });
+    Object.assign(source, {
+      views: 12000, likes: 340, comments: 28, rating: 4.6,
+      reading_minutes: 7, word_count: 4200, featured: true, paywalled: false,
+      latitude: 37.5665, longitude: 126.978, price: 19000, stock: 42,
+      published_at: '2026-12-01T09:00:00+09:00',
+      updated_at: '2026-12-10T09:00:00+09:00',
+    }, overrides || {});
+    (omit || []).forEach((field) => { delete source[field]; });
+    return source;
+  }
+
   const advanced = 'Advanced / Test Fixtures';
 
   const curatedSamples = [
@@ -139,6 +166,130 @@
               _id: '44',
               _score: 0.91,
               _source: { title: 'Stored without explain details' },
+            },
+          ],
+        },
+      },
+    },
+    {
+      id: 'source-table-documents',
+      label: '_source · documents as a table',
+      group: advanced,
+      description:
+        'Hits with realistic document bodies: nested author fields flatten into author.name columns, scalar arrays stay in one cell, object arrays (variants) expand in place, and fields only some documents carry (subtitle, rating) line up as columns with absent cells. Select a row and the explain views follow.',
+      payload: {
+        took: 6,
+        timed_out: false,
+        _shards: { total: 1, successful: 1, skipped: 0, failed: 0 },
+        hits: {
+          total: { value: 4, relation: 'eq' },
+          max_score: 2.2386155,
+          hits: [
+            {
+              _index: 'articles',
+              _id: 'article-201',
+              _score: 2.2386155,
+              _source: {
+                title: 'Ranking with BM25 in production search',
+                subtitle: 'Field boosts, length norms, and the explain tree',
+                author: { name: 'Kim Jiho', team: 'search-platform' },
+                tags: ['search', 'bm25', 'relevance'],
+                views: 18420,
+                rating: 4.8,
+                published: true,
+                variants: [
+                  { lang: 'ko', length: 4200 },
+                  { lang: 'en', length: 5100 },
+                ],
+              },
+              _explanation: phraseExplain,
+            },
+            {
+              _index: 'articles',
+              _id: 'article-202',
+              _score: 1.5053161,
+              _source: {
+                title: 'Elasticsearch explain API basics',
+                author: { name: 'Lee Minjun', team: 'search-platform' },
+                tags: ['elasticsearch', 'explain'],
+                views: 9320,
+                rating: null,
+                published: true,
+              },
+              _explanation: baseExplain,
+            },
+            {
+              _index: 'articles',
+              _id: 'article-203',
+              _score: 0.91,
+              _source: {
+                title: 'Draft: location-aware ranking notes',
+                subtitle: 'Geo distance as a function score',
+                author: { name: 'Park Sora' },
+                tags: ['geo', 'ranking'],
+                views: 312,
+                published: false,
+                variants: [{ lang: 'ko', length: 1800 }],
+              },
+            },
+            {
+              _index: 'articles',
+              _id: 'article-204',
+              _score: 0.2876821,
+              _source: {
+                title: 'Observability query notes',
+                author: { name: 'Kim Jiho', team: 'platform' },
+                tags: ['observability'],
+                views: 1204,
+                rating: 3.9,
+                published: true,
+              },
+              _explanation: missingExplain,
+            },
+          ],
+        },
+      },
+    },
+    {
+      id: 'source-table-wide',
+      label: '_source · wide documents (30 fields)',
+      group: advanced,
+      description:
+        'Three documents with 30 _source fields each, a few missing per hit. Use Columns to hide fields, click a header to sort (nulls and absent fields stay last), and Filter to find rows by any value.',
+      payload: {
+        took: 8,
+        timed_out: false,
+        _shards: { total: 1, successful: 1, skipped: 0, failed: 0 },
+        hits: {
+          total: { value: 3, relation: 'eq' },
+          max_score: 2.2386155,
+          hits: [
+            {
+              _index: 'catalog',
+              _id: 'wide-1',
+              _score: 2.2386155,
+              _source: wideSource({ title: 'Seoul search guide', views: 52100, rating: 4.9, city: 'Seoul' }),
+              _explanation: phraseExplain,
+            },
+            {
+              _index: 'catalog',
+              _id: 'wide-2',
+              _score: 1.5053161,
+              _source: wideSource(
+                { title: 'Busan location notes', views: 8300, rating: null, city: 'Busan', featured: false },
+                ['subtitle', 'editor', 'sku']
+              ),
+              _explanation: baseExplain,
+            },
+            {
+              _index: 'catalog',
+              _id: 'wide-3',
+              _score: 0.2876821,
+              _source: wideSource(
+                { title: 'Incheon airport transfer', views: 19750, rating: 4.2, city: 'Incheon' },
+                ['brand', 'channel']
+              ),
+              _explanation: missingExplain,
             },
           ],
         },

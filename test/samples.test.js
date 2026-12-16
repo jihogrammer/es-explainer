@@ -3,7 +3,7 @@ const path = require('path');
 const vm = require('vm');
 const { describe, it } = require('node:test');
 const assert = require('node:assert');
-const { normalizeExplainPayload } = require('../lib/normalizeExplain');
+const { normalizeExplainPayload, buildSourceTable } = require('../lib/normalizeExplain');
 
 /**
  * Loads the browser sample registry (src/fixtures.js + src/examples.js) the same
@@ -53,10 +53,10 @@ describe('sample registry', () => {
       'quick scenarios must lead the picker'
     );
 
-    assert.strictEqual(samples.length, fixtures.length + 6 + quick.length);
+    assert.strictEqual(samples.length, fixtures.length + 8 + quick.length);
     assert.strictEqual(
       samples.filter((sample) => sample.group === 'Advanced / Test Fixtures').length,
-      fixtures.length + 6,
+      fixtures.length + 8,
       'every existing sample moves under Advanced / Test Fixtures'
     );
 
@@ -273,5 +273,50 @@ describe('input trap samples', () => {
     assert.strictEqual(payload.hits.length, 2);
     assert.strictEqual(payload.hits.filter((hit) => hit.hasExplanation).length, 0);
     assert.strictEqual(payload.selectedIndex, -1);
+  });
+});
+
+
+describe('source table sample', () => {
+  it('shows nested, array, and union _source fields as columns', () => {
+    const sample = samples.find((entry) => entry.id === 'source-table-documents');
+    assert.ok(sample, 'source-table-documents is missing');
+
+    const payload = normalizeExplainPayload(sample.payload);
+    const table = buildSourceTable(payload);
+    const paths = table.columns.map((column) => column.path);
+    assert.ok(paths.includes('author.name'), 'nested author flattens');
+    assert.ok(paths.includes('author.team'));
+    assert.ok(paths.includes('subtitle'), 'field only some documents carry is a column');
+    assert.ok(paths.includes('rating'));
+    assert.strictEqual(table.hitsWithSource, 4);
+
+    const byPath = new Map(table.columns.map((column) => [column.path, column]));
+    assert.strictEqual(byPath.get('subtitle').hitCount, 2);
+    assert.strictEqual(byPath.get('variants').collapsed, true, 'object array stays collapsed');
+    assert.deepStrictEqual(byPath.get('tags').elementTypes, ['string']);
+    // The document without a subtitle has an absent (null) cell, distinct
+    // from the document whose rating is explicitly null.
+    const subtitleAt = paths.indexOf('subtitle');
+    const ratingAt = paths.indexOf('rating');
+    assert.strictEqual(table.rows[1].cells[subtitleAt], null);
+    assert.strictEqual(table.rows[1].cells[ratingAt].type, 'null');
+  });
+});
+
+
+describe('wide source table sample', () => {
+  it('carries 30 fields with per-hit gaps for the column controls', () => {
+    const sample = samples.find((entry) => entry.id === 'source-table-wide');
+    assert.ok(sample, 'source-table-wide is missing');
+
+    const payload = normalizeExplainPayload(sample.payload);
+    const table = buildSourceTable(payload, { maxColumns: null });
+    assert.strictEqual(table.totalColumnCount, 30);
+    assert.strictEqual(table.rows.length, 3);
+    const byPath = new Map(table.columns.map((column) => [column.path, column]));
+    assert.strictEqual(byPath.get('subtitle').hitCount, 2);
+    assert.strictEqual(byPath.get('views').type, 'number');
+    assert.strictEqual(byPath.get('featured').type, 'boolean');
   });
 });
