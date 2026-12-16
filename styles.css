@@ -287,6 +287,25 @@ button:focus-visible {
   color: var(--ok);
 }
 
+/* Parsed fine, but nothing to visualize (no explanations) or part of an
+   _msearch failed: amber, distinct from both the green success line and
+   the red parse error. */
+.message.is-warn {
+  border: 1px solid #f0d48a;
+  border-radius: 7px;
+  padding: 9px 10px;
+  background: #fff8e1;
+  color: #6b4e00;
+}
+
+.message__copy {
+  margin-left: 10px;
+  min-height: 30px;
+  padding: 0 10px;
+  font-size: 0.84rem;
+  vertical-align: middle;
+}
+
 .summary {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -403,6 +422,23 @@ button:focus-visible {
 .matched-badge.is-unmatched {
   background: var(--danger-bg);
   color: var(--danger);
+}
+
+/* Which _msearch response a hit came from, next to its _id. Neutral so it
+   reads as provenance, not as a state like matched/unmatched. */
+.response-badge {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--surface-muted);
+  color: var(--muted);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  line-height: 1.5;
+  vertical-align: 1px;
+  white-space: nowrap;
 }
 
 .chart-wrap {
