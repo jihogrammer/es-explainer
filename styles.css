@@ -1871,18 +1871,21 @@ td:nth-child(3) {
   overflow-wrap: anywhere;
 }
 
-.source-note {
+.source-note,
+.overview-note {
   padding: 12px 16px;
   border-top: 1px solid var(--line);
   color: var(--muted);
   font-size: 0.82rem;
 }
 
-.source-note[hidden] {
+.source-note[hidden],
+.overview-note[hidden] {
   display: none;
 }
 
-.source-more {
+.source-more,
+.overview-more {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -1893,7 +1896,8 @@ td:nth-child(3) {
   font-size: 0.82rem;
 }
 
-.source-more[hidden] {
+.source-more[hidden],
+.overview-more[hidden] {
   display: none;
 }
 

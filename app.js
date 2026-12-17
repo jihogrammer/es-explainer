@@ -4,6 +4,11 @@
   const inputStatus = document.getElementById('input-status');
   const hitTable = document.getElementById('hit-table');
   const overviewCaption = document.getElementById('overview-caption');
+  const overviewMore = document.getElementById('overview-more');
+  const overviewMoreText = document.getElementById('overview-more-text');
+  const overviewShowMore = document.getElementById('overview-show-more');
+  const overviewShowAll = document.getElementById('overview-show-all');
+  const overviewNote = document.getElementById('overview-note');
   const nodeTable = document.getElementById('node-table');
   const nodeCaption = document.getElementById('node-caption');
   const nodeEquation = document.getElementById('node-equation');
@@ -77,8 +82,10 @@
   const buildSourceTable = normalizer.buildSourceTable;
   const sortSourceRows = normalizer.sortSourceRows;
   const filterSourceRows = normalizer.filterSourceRows;
-  const limitSourceRows = normalizer.limitSourceRows;
-  const SOURCE_ROW_PAGE_SIZE = normalizer.SOURCE_ROW_PAGE_SIZE || 100;
+  const limitRows = normalizer.limitRows || normalizer.limitSourceRows;
+  const limitSourceRows = limitRows;
+  const ROW_PAGE_SIZE = normalizer.ROW_PAGE_SIZE || normalizer.SOURCE_ROW_PAGE_SIZE || 100;
+  const SOURCE_ROW_PAGE_SIZE = ROW_PAGE_SIZE;
   const flattenSource = normalizer.flattenSource;
 
   let currentRows = [];
@@ -105,6 +112,14 @@
   // row set or its order changes (new input, filter, sort, view reset);
   // selection, column toggles, and cell expansion keep the current window.
   let sourceRowLimit = SOURCE_ROW_PAGE_SIZE;
+  // Hit Overview has its own render window, independent of the Source
+  // Table's: the two tables order rows differently (source filter/sort vs
+  // simulator rank), so expanding one must not silently expand the other.
+  // Reset rules differ for the same reason — the overview has no filter or
+  // sort, so its window resets only on new input (and clear); selection
+  // changes and simulator re-ranking keep the current window, matching how
+  // the Source Table treats selection and slider moves.
+  let overviewRowLimit = ROW_PAGE_SIZE;
   let debounceId = 0;
   let suppressShareWrite = false;
 
@@ -418,6 +433,9 @@
 
     if (!payload || !payload.hits.length) {
       overviewCaption.textContent = 'No hits were found in the response';
+      overviewMore.hidden = true;
+      overviewNote.hidden = true;
+      overviewNote.textContent = '';
       hitTable.innerHTML = '<tr><td colspan="9" class="empty-cell">No hits were found in the response.</td></tr>';
       return;
     }
@@ -440,9 +458,36 @@
       })
       : payload.hits;
 
+    // Render cap only, same as the Source Table: simulated ranking runs
+    // over every hit, but at most overviewRowLimit rows reach the DOM.
+    const windowed = typeof limitRows === 'function'
+      ? limitRows(ordered, overviewRowLimit)
+      : { rows: ordered, shown: ordered.length, total: ordered.length, hidden: 0, hasMore: false };
+    if (windowed.hasMore) {
+      overviewCaption.textContent += ` \u00b7 showing ${windowed.shown} of ${windowed.total} rows`;
+    }
+    overviewMore.hidden = !windowed.hasMore;
+    if (windowed.hasMore) {
+      overviewMoreText.textContent = `${windowed.hidden} more row${windowed.hidden === 1 ? '' : 's'} not rendered yet.`;
+      overviewShowMore.textContent = `Show ${Math.min(ROW_PAGE_SIZE, windowed.hidden)} more rows`;
+      overviewShowAll.textContent = `Show all ${windowed.total} rows`;
+    }
+    // Selection is shared with the Source Table/detail/explain panels and
+    // is never moved by the render cap: if the selected hit sits past the
+    // window, say so instead of silently showing no selected row.
+    const selectedPosition = ordered.findIndex((hit) => hit.index === selectedHitIndex);
+    if (selectedPosition >= windowed.shown && windowed.hasMore) {
+      overviewNote.textContent = `The selected hit is row ${selectedPosition + 1} of ${windowed.total}, past the ${windowed.shown} rows shown; `
+        + 'the Source Table, Selected Document, and explain panels still show it. Use Show more rows to reveal its row here.';
+      overviewNote.hidden = false;
+    } else {
+      overviewNote.textContent = '';
+      overviewNote.hidden = true;
+    }
+
     const fragment = document.createDocumentFragment();
 
-    ordered.forEach((hit) => {
+    windowed.rows.forEach((hit) => {
       const result = simulationFor(hit.index);
       const tr = document.createElement('tr');
       tr.className = hit.index === selectedHitIndex ? 'is-selected' : '';
@@ -1894,6 +1939,7 @@
     simulatorPanel.hidden = true;
     simulatorReset.disabled = true;
     setupSourceView();
+    overviewRowLimit = ROW_PAGE_SIZE;
     renderSourceTable();
     renderSourceDetail();
     renderHeatmap();
@@ -2062,6 +2108,7 @@
         );
       }
       setupSourceView();
+      overviewRowLimit = ROW_PAGE_SIZE;
       setupSimulator(payload);
       renderSelectedHit();
       compareAIndex = -1;
@@ -2232,6 +2279,16 @@
     if (!row) return;
     event.preventDefault();
     selectHit(Number(row.dataset.hitIndex));
+  });
+
+  overviewShowMore.addEventListener('click', () => {
+    overviewRowLimit += ROW_PAGE_SIZE;
+    renderHitOverview(currentPayload);
+  });
+
+  overviewShowAll.addEventListener('click', () => {
+    overviewRowLimit = Infinity;
+    renderHitOverview(currentPayload);
   });
 
   heatmapBody.addEventListener('click', (event) => {
