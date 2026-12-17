@@ -53,6 +53,7 @@
   const sourceFilterInput = document.getElementById('source-filter');
   const sourceColumnsToggle = document.getElementById('source-columns-toggle');
   const sourceColumnsPanel = document.getElementById('source-columns');
+  const sourceDistributionPanel = document.getElementById('source-distribution');
   const sourceViewReset = document.getElementById('source-view-reset');
   const sourceViewStatus = document.getElementById('source-view-status');
   const sourceMore = document.getElementById('source-more');
@@ -92,6 +93,7 @@
   const ROW_PAGE_SIZE = normalizer.ROW_PAGE_SIZE || normalizer.SOURCE_ROW_PAGE_SIZE || 100;
   const SOURCE_ROW_PAGE_SIZE = ROW_PAGE_SIZE;
   const flattenSource = normalizer.flattenSource;
+  const buildColumnDistribution = normalizer.buildColumnDistribution;
 
   let currentRows = [];
   let currentPayload = null;
@@ -125,6 +127,17 @@
   // changes and simulator re-ranking keep the current window, matching how
   // the Source Table treats selection and slider moves.
   let overviewRowLimit = ROW_PAGE_SIZE;
+  // Column distribution inspector: which _source column is open, plus the
+  // filtered/ordered rows and order basis from the latest Source Table
+  // render. Statistics run over every filtered row in table order — the
+  // 100-row render cap windows the DOM, never the distribution — and the
+  // panel recomputes on filter/sort/simulator changes so "top 10" always
+  // means the top 10 rows as currently ordered. Like the rest of the
+  // Source Table view state, it stays out of share links.
+  let inspectedSourceColumn = null;
+  let sourceOrderedRows = [];
+  let sourceOrderBasis = 'response order';
+  let sourceTableCache = null;
   let expandedAggTables = new Set();
   let debounceId = 0;
   let suppressShareWrite = false;
@@ -736,6 +749,7 @@
 
   function setupSourceView() {
     sourceExpandedCells = new Set();
+    inspectedSourceColumn = null;
     sourceSort = null;
     sourceFilter = '';
     sourceFilterInput.value = '';
@@ -777,6 +791,9 @@
       sourceCaption.textContent = 'Document _source fields as columns, one hit per row';
       sourceViewStatus.textContent = '';
       sourceMore.hidden = true;
+      sourceOrderedRows = [];
+      sourceTableCache = null;
+      renderSourceDistribution();
       sourceBody.innerHTML = '<tr><td colspan="3" class="empty-cell">Valid search response data will render here.</td></tr>';
       return;
     }
@@ -834,11 +851,33 @@
       if (sourceSort && sourceSort.path === column.path) {
         th.setAttribute('aria-sort', sourceSort.direction === 'asc' ? 'ascending' : 'descending');
       }
-      th.appendChild(sourceSortButton(
+      // Sorting owns the header click, so distribution inspection gets its
+      // own small button beside it instead of overloading the same target.
+      const head = document.createElement('div');
+      head.className = 'source-column-head';
+      head.appendChild(sourceSortButton(
         column.path,
         column.path || '(root)',
         `${column.types.join('/')} \u00b7 ${column.hitCount}/${table.hitsWithSource}`
       ));
+      if (typeof buildColumnDistribution === 'function') {
+        const inspect = document.createElement('button');
+        inspect.type = 'button';
+        inspect.className = 'source-inspect';
+        inspect.dataset.sourceInspect = column.path;
+        const open = inspectedSourceColumn === column.path;
+        inspect.setAttribute('aria-pressed', open ? 'true' : 'false');
+        inspect.setAttribute(
+          'aria-label',
+          `${open ? 'Close' : 'Inspect'} distribution of ${column.path || '(root)'}`
+        );
+        inspect.title = open
+          ? `Close the ${column.path || '(root)'} distribution panel`
+          : `Inspect the distribution of ${column.path || '(root)'}: values, missing/null, top 10 rows vs the rest`;
+        inspect.textContent = '\u25a6';
+        head.appendChild(inspect);
+      }
+      th.appendChild(head);
       th.title = `${column.path || '(root)'}: present in ${column.hitCount} of ${table.hitsWithSource} documents with _source; `
         + `types ${column.types.join(', ')}`;
       headRow.appendChild(th);
@@ -881,6 +920,16 @@
       orderedRows = filteredRows;
     }
     const ordered = orderedRows.map((row) => hitByIndex.get(row.index)).filter(Boolean);
+    // The distribution inspector reads rows exactly as ordered here —
+    // filter applied, sort/simulated rank/response order as displayed —
+    // over all of them, not just the rendered window.
+    sourceOrderedRows = orderedRows;
+    sourceTableCache = table;
+    sourceOrderBasis = sourceSort
+      ? `sorted by ${sourceSort.path.startsWith('__') ? sourceSort.path.slice(2) : sourceSort.path || '(root)'} ${sourceSort.direction === 'asc' ? 'ascending' : 'descending'}`
+      : active
+        ? 'simulated rank order'
+        : 'response order';
     const windowed = typeof limitSourceRows === 'function'
       ? limitSourceRows(ordered, sourceRowLimit)
       : { rows: ordered, shown: ordered.length, total: ordered.length, hidden: 0, hasMore: false };
@@ -994,8 +1043,355 @@
       fragment.appendChild(tr);
     }
     sourceBody.appendChild(fragment);
+    renderSourceDistribution();
   }
 
+
+  // ---------------------------------------------------------------------------
+  // Column distribution inspector.
+  //
+  // Opened from the small button beside a column's sort header (sorting
+  // keeps the header click). The panel answers the relevance-bias question
+  // the table alone cannot: how values distribute, and whether the top 10
+  // rows as currently ordered look different from the rest. Statistics come
+  // from buildColumnDistribution over every filtered row in table order;
+  // the basis line states that order, the filter state, and the segment
+  // sizes so the numbers never float free of how they were computed. Bars
+  // stack the top segment (dark) against the rest (light), and every bar
+  // also prints its counts, so nothing rests on colour alone.
+  // ---------------------------------------------------------------------------
+
+  function distributionPercent(share) {
+    if (share === null || share === undefined || !Number.isFinite(share)) return '\u2014';
+    const percent = Math.round(share * 1000) / 10;
+    return `${Number.isInteger(percent) ? percent.toFixed(0) : percent}%`;
+  }
+
+  function distributionValue(value, kind) {
+    if (value === null || value === undefined || !Number.isFinite(value)) return '\u2014';
+    if (kind === 'date') {
+      const date = new Date(value);
+      const day = date.toISOString().slice(0, 10);
+      return value % 86400000 === 0 ? day : `${day} ${date.toISOString().slice(11, 16)}Z`;
+    }
+    return numberLabel(value);
+  }
+
+  function distributionBar(count, topCount, maxCount) {
+    const bar = document.createElement('span');
+    bar.className = 'distribution-bar';
+    bar.setAttribute('aria-hidden', 'true');
+    if (maxCount > 0 && count > 0) {
+      bar.style.width = `${Math.max(2, (count / maxCount) * 100)}%`;
+      const top = document.createElement('span');
+      top.className = 'distribution-bar__top';
+      top.style.width = `${(topCount / count) * 100}%`;
+      bar.appendChild(top);
+    }
+    return bar;
+  }
+
+  function renderSourceDistribution() {
+    if (!inspectedSourceColumn && inspectedSourceColumn !== '') {
+      sourceDistributionPanel.hidden = true;
+      sourceDistributionPanel.innerHTML = '';
+      return;
+    }
+    if (!sourceTableCache || typeof buildColumnDistribution !== 'function') {
+      sourceDistributionPanel.hidden = true;
+      sourceDistributionPanel.innerHTML = '';
+      return;
+    }
+    const dist = buildColumnDistribution(
+      sourceOrderedRows, sourceTableCache.columns, inspectedSourceColumn
+    );
+    if (!dist) {
+      // The column vanished with a new response; close rather than guess.
+      inspectedSourceColumn = null;
+      sourceDistributionPanel.hidden = true;
+      sourceDistributionPanel.innerHTML = '';
+      return;
+    }
+
+    sourceDistributionPanel.hidden = false;
+    sourceDistributionPanel.innerHTML = '';
+    const pathLabel = dist.path || '(root)';
+    const kindLabel = {
+      number: 'numeric',
+      date: 'date',
+      category: 'categorical',
+      boolean: 'boolean',
+      array: 'array',
+      object: 'object',
+      mixed: 'mixed types',
+      empty: 'no values',
+    }[dist.kind] || dist.kind;
+
+    const heading = document.createElement('div');
+    heading.className = 'distribution-heading';
+    const title = document.createElement('h3');
+    title.textContent = `Distribution \u00b7 ${pathLabel}`;
+    heading.appendChild(title);
+    const kindBadge = document.createElement('span');
+    kindBadge.className = 'distribution-kind';
+    kindBadge.textContent = kindLabel;
+    heading.appendChild(kindBadge);
+    const close = document.createElement('button');
+    close.type = 'button';
+    close.className = 'secondary distribution-close';
+    close.dataset.distributionClose = 'true';
+    close.textContent = 'Close';
+    close.setAttribute('aria-label', `Close distribution of ${pathLabel}`);
+    heading.appendChild(close);
+    sourceDistributionPanel.appendChild(heading);
+
+    const basis = document.createElement('p');
+    basis.className = 'distribution-basis';
+    const filterNote = sourceFilter.trim()
+      ? ` Filter "${sourceFilter.trim()}" is active, so this covers ${dist.totalRows} of ${sourceTableCache.totalHitCount} hits.`
+      : '';
+    const sortNote = sourceSort && sourceSort.path === dist.path
+      ? ' The table is sorted by this column, so top-vs-rest reflects that sort, not the ranking.'
+      : '';
+    basis.textContent = dist.restSize > 0
+      ? `Over all ${dist.totalRows} rows in current table order (${sourceOrderBasis}), `
+        + `comparing the top ${dist.topSize} rows with the remaining ${dist.restSize}. `
+        + 'The 100-row render cap does not limit these statistics; shares are of segment rows.'
+        + filterNote + sortNote
+      : `Over all ${dist.totalRows} row${dist.totalRows === 1 ? '' : 's'} in current table order (${sourceOrderBasis}); `
+        + 'there are no rows past the top segment to compare against.'
+        + filterNote + sortNote;
+    sourceDistributionPanel.appendChild(basis);
+
+    const summary = document.createElement('p');
+    summary.className = 'distribution-summary';
+    const summaryParts = [
+      `present ${dist.presentCount} (${distributionPercent(dist.presentShare)})`,
+      `absent ${dist.missingCount} (${distributionPercent(dist.missingShare)})`,
+      `null ${dist.nullCount} (${distributionPercent(dist.nullShare)})`,
+    ];
+    if (dist.kind !== 'empty') {
+      summaryParts.push(`${dist.distinctCount} distinct value${dist.distinctCount === 1 ? '' : 's'}`);
+    }
+    if (dist.numeric && dist.numeric.overall) {
+      const overall = dist.numeric.overall;
+      summaryParts.push(
+        `${dist.numeric.subset ? 'numeric subset ' : ''}min ${distributionValue(overall.min, dist.kind)}`
+        + ` \u00b7 median ${distributionValue(overall.median, dist.kind)}`
+        + ` \u00b7 mean ${distributionValue(overall.mean, dist.kind)}`
+        + ` \u00b7 max ${distributionValue(overall.max, dist.kind)}`
+      );
+    }
+    if (dist.lengths && dist.lengths.overall) {
+      const overall = dist.lengths.overall;
+      summaryParts.push(
+        `array length min ${overall.min} \u00b7 median ${numberLabel(overall.median)} \u00b7 max ${overall.max}`
+      );
+    }
+    summary.textContent = summaryParts.join(' \u00b7 ');
+    sourceDistributionPanel.appendChild(summary);
+
+    if (dist.kind === 'empty') {
+      const empty = document.createElement('p');
+      empty.className = 'distribution-empty';
+      empty.textContent = dist.totalRows
+        ? 'No document in these rows carries a value for this field; every row is absent or null.'
+        : 'No rows to inspect: the filter matches nothing.';
+      sourceDistributionPanel.appendChild(empty);
+      return;
+    }
+    if (dist.kind === 'object') {
+      const note = document.createElement('p');
+      note.className = 'distribution-empty';
+      note.textContent = 'Values are nested objects past the flattening depth, so there is no scalar '
+        + 'distribution to chart; expand cells in the table to read them.';
+      sourceDistributionPanel.appendChild(note);
+      return;
+    }
+
+    const legend = document.createElement('p');
+    legend.className = 'distribution-legend';
+    legend.textContent = dist.restSize > 0
+      ? `Dark bar segment: top ${dist.topSize} rows. Light segment: remaining ${dist.restSize} rows.`
+      : 'Bars show row counts.';
+    sourceDistributionPanel.appendChild(legend);
+
+    if (dist.categories.length) {
+      const sectionTitle = document.createElement('h4');
+      sectionTitle.className = 'distribution-section';
+      sectionTitle.textContent = dist.kind === 'array'
+        ? 'Elements (rows carrying each)'
+        : dist.kind === 'mixed' ? 'Types' : 'Values';
+      sourceDistributionPanel.appendChild(sectionTitle);
+
+      // Absent/null join the category list when present: a field missing
+      // from the top rows but present below (or the reverse) is itself a
+      // ranking signal, and the shares already use segment denominators.
+      const rows = dist.categories.slice();
+      if (dist.missingCount > 0) {
+        rows.push({
+          label: '(absent)',
+          count: dist.missingCount,
+          topCount: dist.segments.top.missingCount,
+          restCount: dist.segments.rest.missingCount,
+          share: dist.missingShare,
+          topShare: dist.topSize ? dist.segments.top.missingCount / dist.topSize : null,
+          restShare: dist.restSize ? dist.segments.rest.missingCount / dist.restSize : null,
+          isAbsent: true,
+        });
+      }
+      if (dist.nullCount > 0) {
+        rows.push({
+          label: 'null',
+          count: dist.nullCount,
+          topCount: dist.segments.top.nullCount,
+          restCount: dist.segments.rest.nullCount,
+          share: dist.nullShare,
+          topShare: dist.topSize ? dist.segments.top.nullCount / dist.topSize : null,
+          restShare: dist.restSize ? dist.segments.rest.nullCount / dist.restSize : null,
+          isAbsent: true,
+        });
+      }
+      const maxCount = Math.max(...rows.map((row) => row.count));
+
+      const table = document.createElement('table');
+      table.className = 'distribution-table';
+      const thead = document.createElement('thead');
+      const headRow = document.createElement('tr');
+      ['Value', '', 'Rows', `Top ${dist.topSize}`, 'Rest'].forEach((label) => {
+        const th = document.createElement('th');
+        th.scope = 'col';
+        th.textContent = label;
+        headRow.appendChild(th);
+      });
+      thead.appendChild(headRow);
+      table.appendChild(thead);
+      const tbody = document.createElement('tbody');
+      rows.forEach((row) => {
+        const tr = document.createElement('tr');
+        if (row.isOther || row.isAbsent) tr.className = 'is-muted';
+        const labelCell = document.createElement('th');
+        labelCell.scope = 'row';
+        labelCell.className = 'distribution-label';
+        labelCell.textContent = row.label === '' ? '(empty string)' : row.label;
+        labelCell.title = row.label;
+        tr.appendChild(labelCell);
+        const barCell = document.createElement('td');
+        barCell.className = 'distribution-bar-cell';
+        barCell.appendChild(distributionBar(row.count, row.topCount, maxCount));
+        tr.appendChild(barCell);
+        const countCell = document.createElement('td');
+        countCell.className = 'distribution-count';
+        countCell.textContent = `${row.count} (${distributionPercent(row.share)})`;
+        tr.appendChild(countCell);
+        const topCell = document.createElement('td');
+        topCell.className = 'distribution-count';
+        topCell.textContent = `${row.topCount} (${distributionPercent(row.topShare)})`;
+        tr.appendChild(topCell);
+        const restCell = document.createElement('td');
+        restCell.className = 'distribution-count';
+        restCell.textContent = dist.restSize > 0
+          ? `${row.restCount} (${distributionPercent(row.restShare)})`
+          : '\u2014';
+        tr.appendChild(restCell);
+        tbody.appendChild(tr);
+      });
+      table.appendChild(tbody);
+      sourceDistributionPanel.appendChild(table);
+    } else if (dist.kind === 'array') {
+      const note = document.createElement('p');
+      note.className = 'distribution-empty';
+      note.textContent = 'Arrays of objects have no element distribution; length summary above, '
+        + 'and cells in the table expand to the full JSON.';
+      sourceDistributionPanel.appendChild(note);
+    }
+
+    if (dist.numeric && dist.numeric.histogram.length) {
+      const sectionTitle = document.createElement('h4');
+      sectionTitle.className = 'distribution-section';
+      sectionTitle.textContent = dist.numeric.subset ? 'Histogram (numeric subset)' : 'Histogram';
+      sourceDistributionPanel.appendChild(sectionTitle);
+      const maxBin = Math.max(...dist.numeric.histogram.map((bin) => bin.count));
+      const list = document.createElement('div');
+      list.className = 'distribution-histogram';
+      dist.numeric.histogram.forEach((bin, index) => {
+        const row = document.createElement('div');
+        row.className = 'distribution-bin';
+        const range = document.createElement('span');
+        range.className = 'distribution-bin__range';
+        const closing = index === dist.numeric.histogram.length - 1 ? ']' : ')';
+        range.textContent = bin.from === bin.to
+          ? distributionValue(bin.from, dist.kind)
+          : `[${distributionValue(bin.from, dist.kind)}, ${distributionValue(bin.to, dist.kind)}${closing}`;
+        row.appendChild(range);
+        const barCell = document.createElement('span');
+        barCell.className = 'distribution-bar-cell';
+        barCell.appendChild(distributionBar(bin.count, bin.topCount, maxBin));
+        row.appendChild(barCell);
+        const count = document.createElement('span');
+        count.className = 'distribution-count';
+        count.textContent = dist.restSize > 0
+          ? `${bin.count} (${distributionPercent(bin.share)}) \u00b7 top ${bin.topCount} / rest ${bin.restCount}`
+          : `${bin.count} (${distributionPercent(bin.share)})`;
+        row.appendChild(count);
+        list.appendChild(row);
+      });
+      sourceDistributionPanel.appendChild(list);
+
+      if (dist.restSize > 0) {
+        const compare = document.createElement('table');
+        compare.className = 'distribution-table distribution-compare';
+        const thead = document.createElement('thead');
+        const headRow = document.createElement('tr');
+        ['Segment', 'Rows', 'Present', 'Median', 'Mean', 'Range'].forEach((label) => {
+          const th = document.createElement('th');
+          th.scope = 'col';
+          th.textContent = label;
+          headRow.appendChild(th);
+        });
+        thead.appendChild(headRow);
+        compare.appendChild(thead);
+        const tbody = document.createElement('tbody');
+        [['top', `Top ${dist.topSize}`], ['rest', `Rest (${dist.restSize})`]].forEach(([key, label]) => {
+          const segment = dist.segments[key];
+          const stats = dist.numeric[key];
+          const tr = document.createElement('tr');
+          const cells = [
+            label,
+            String(segment.size),
+            dist.numeric.subset
+              ? `${stats ? stats.count : 0} numeric`
+              : `${segment.presentCount} (${distributionPercent(segment.size ? segment.presentCount / segment.size : null)})`,
+            stats ? distributionValue(stats.median, dist.kind) : '\u2014',
+            stats ? distributionValue(stats.mean, dist.kind) : '\u2014',
+            stats
+              ? `${distributionValue(stats.min, dist.kind)} \u2013 ${distributionValue(stats.max, dist.kind)}`
+              : '\u2014',
+          ];
+          cells.forEach((text, cellIndex) => {
+            const cell = document.createElement(cellIndex === 0 ? 'th' : 'td');
+            if (cellIndex === 0) cell.scope = 'row';
+            else cell.className = 'distribution-count';
+            cell.textContent = text;
+            tr.appendChild(cell);
+          });
+          tbody.appendChild(tr);
+        });
+        compare.appendChild(tbody);
+        sourceDistributionPanel.appendChild(compare);
+        // Numeric kinds have no category rows to carry absent/null, so the
+        // per-segment split is stated here: a field absent from the top
+        // rows but present below (or the reverse) is a ranking signal.
+        if (dist.missingCount > 0 || dist.nullCount > 0) {
+          const gaps = document.createElement('p');
+          gaps.className = 'distribution-basis';
+          gaps.textContent = `Absent: top ${dist.segments.top.missingCount}, rest ${dist.segments.rest.missingCount}. `
+            + `Null: top ${dist.segments.top.nullCount}, rest ${dist.segments.rest.nullCount}.`;
+          sourceDistributionPanel.appendChild(gaps);
+        }
+      }
+    }
+  }
 
   // ---------------------------------------------------------------------------
   // Selected document detail.
@@ -2530,6 +2926,17 @@
   });
 
   sourceHead.addEventListener('click', (event) => {
+    const inspect = event.target.closest('button[data-source-inspect]');
+    if (inspect) {
+      const path = inspect.dataset.sourceInspect;
+      inspectedSourceColumn = inspectedSourceColumn === path ? null : path;
+      renderSourceTable();
+      const restored = sourceHead.querySelector(
+        `button[data-source-inspect="${path.replace(/["\\]/g, '\\$&')}"]`
+      );
+      if (restored) restored.focus({ preventScroll: true });
+      return;
+    }
     const button = event.target.closest('button[data-source-sort]');
     if (!button) return;
     const path = button.dataset.sourceSort;
@@ -2546,6 +2953,19 @@
       `button[data-source-sort="${path.replace(/["\\]/g, '\\$&')}"]`
     );
     if (restored) restored.focus({ preventScroll: true });
+  });
+
+  sourceDistributionPanel.addEventListener('click', (event) => {
+    if (!event.target.closest('button[data-distribution-close]')) return;
+    const path = inspectedSourceColumn;
+    inspectedSourceColumn = null;
+    renderSourceTable();
+    if (path !== null) {
+      const restored = sourceHead.querySelector(
+        `button[data-source-inspect="${String(path).replace(/["\\]/g, '\\$&')}"]`
+      );
+      if (restored) restored.focus({ preventScroll: true });
+    }
   });
 
   sourceBody.addEventListener('click', (event) => {
