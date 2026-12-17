@@ -53,10 +53,10 @@ describe('sample registry', () => {
       'quick scenarios must lead the picker'
     );
 
-    assert.strictEqual(samples.length, fixtures.length + 8 + quick.length);
+    assert.strictEqual(samples.length, fixtures.length + 9 + quick.length);
     assert.strictEqual(
       samples.filter((sample) => sample.group === 'Advanced / Test Fixtures').length,
-      fixtures.length + 8,
+      fixtures.length + 9,
       'every existing sample moves under Advanced / Test Fixtures'
     );
 
@@ -87,10 +87,17 @@ describe('sample registry', () => {
         ['search-response', 'bare-explain', 'explain-response', 'msearch-response'].includes(payload.kind),
         `${sample.id} kind`
       );
-      assert.ok(payload.hits.length > 0, `${sample.id} has no hits`);
+      // The size:0 aggregation sample has no hits by design; its bucket
+      // tables are the content.
+      if (sample.id === 'aggregations-size-zero') {
+        assert.strictEqual(payload.hits.length, 0);
+        assert.ok(payload.aggregationTables.length > 0, 'aggregation tables rendered');
+      } else {
+        assert.ok(payload.hits.length > 0, `${sample.id} has no hits`);
+      }
       // The no-explain sample exists to show the guidance state, so it is
       // the one sample allowed to carry no explanation at all.
-      if (sample.id !== 'search-without-explain') {
+      if (sample.id !== 'search-without-explain' && sample.id !== 'aggregations-size-zero') {
         assert.ok(
           payload.hits.some((hit) => hit.hasExplanation),
           `${sample.id} must expose at least one explained hit`
