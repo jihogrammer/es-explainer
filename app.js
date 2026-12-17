@@ -50,6 +50,10 @@
   const sourceColumnsPanel = document.getElementById('source-columns');
   const sourceViewReset = document.getElementById('source-view-reset');
   const sourceViewStatus = document.getElementById('source-view-status');
+  const sourceMore = document.getElementById('source-more');
+  const sourceMoreText = document.getElementById('source-more-text');
+  const sourceShowMore = document.getElementById('source-show-more');
+  const sourceShowAll = document.getElementById('source-show-all');
   const sourceDetailCaption = document.getElementById('source-detail-caption');
   const sourceDetailBody = document.getElementById('source-detail-body');
 
@@ -73,6 +77,8 @@
   const buildSourceTable = normalizer.buildSourceTable;
   const sortSourceRows = normalizer.sortSourceRows;
   const filterSourceRows = normalizer.filterSourceRows;
+  const limitSourceRows = normalizer.limitSourceRows;
+  const SOURCE_ROW_PAGE_SIZE = normalizer.SOURCE_ROW_PAGE_SIZE || 100;
   const flattenSource = normalizer.flattenSource;
 
   let currentRows = [];
@@ -94,6 +100,11 @@
   let sourceHiddenColumns = new Set();
   let sourceSort = null; // { path, direction: 'asc' | 'desc' }
   let sourceFilter = '';
+  // Render cap only: filter/sort run over every hit, but at most this many
+  // rows reach the DOM until the reader asks for more. Reset whenever the
+  // row set or its order changes (new input, filter, sort, view reset);
+  // selection, column toggles, and cell expansion keep the current window.
+  let sourceRowLimit = SOURCE_ROW_PAGE_SIZE;
   let debounceId = 0;
   let suppressShareWrite = false;
 
@@ -677,6 +688,7 @@
     sourceSort = null;
     sourceFilter = '';
     sourceFilterInput.value = '';
+    sourceRowLimit = SOURCE_ROW_PAGE_SIZE;
     sourceHiddenColumns = defaultSourceHiddenColumns();
     renderSourceColumnPicker();
   }
@@ -713,6 +725,7 @@
       || typeof buildSourceTable !== 'function') {
       sourceCaption.textContent = 'Document _source fields as columns, one hit per row';
       sourceViewStatus.textContent = '';
+      sourceMore.hidden = true;
       sourceBody.innerHTML = '<tr><td colspan="3" class="empty-cell">Valid search response data will render here.</td></tr>';
       return;
     }
@@ -817,9 +830,14 @@
       orderedRows = filteredRows;
     }
     const ordered = orderedRows.map((row) => hitByIndex.get(row.index)).filter(Boolean);
+    const windowed = typeof limitSourceRows === 'function'
+      ? limitSourceRows(ordered, sourceRowLimit)
+      : { rows: ordered, shown: ordered.length, total: ordered.length, hidden: 0, hasMore: false };
+    const displayed = windowed.rows;
 
     const statusParts = [
-      `Showing ${ordered.length} of ${table.totalHitCount} row${table.totalHitCount === 1 ? '' : 's'}`,
+      `Showing ${windowed.shown} of ${windowed.total} row${windowed.total === 1 ? '' : 's'}`
+        + (windowed.total !== table.totalHitCount ? ` (of ${table.totalHitCount} hits)` : ''),
       `${visibleColumns.length} of ${table.totalColumnCount} columns`,
     ];
     if (sourceSort) {
@@ -828,8 +846,25 @@
     if (sourceFilter.trim()) statusParts.push(`filter "${sourceFilter.trim()}"`);
     sourceViewStatus.textContent = statusParts.join(' \u00b7 ');
 
+    sourceMore.hidden = !windowed.hasMore;
+    if (windowed.hasMore) {
+      sourceMoreText.textContent = `${windowed.hidden} more row${windowed.hidden === 1 ? '' : 's'} not rendered yet.`;
+      sourceShowMore.textContent = `Show ${Math.min(SOURCE_ROW_PAGE_SIZE, windowed.hidden)} more rows`;
+      sourceShowAll.textContent = `Show all ${windowed.total} rows`;
+    }
+    // Selection is shared with the detail/explain panels and is never moved
+    // by the render cap: if the selected hit sits past the window, say so
+    // instead of silently showing no selected row.
+    const selectedPosition = ordered.findIndex((hit) => hit.index === selectedHitIndex);
+    if (selectedPosition >= windowed.shown && windowed.hasMore) {
+      notes.push(`The selected hit is row ${selectedPosition + 1} of ${windowed.total}, past the ${windowed.shown} rows shown; `
+        + 'the Selected Document and explain panels below still show it. Use Show more rows to reveal its row here.');
+      sourceNote.textContent = notes.join(' ');
+      sourceNote.hidden = false;
+    }
+
     const fragment = document.createDocumentFragment();
-    ordered.forEach((hit) => {
+    displayed.forEach((hit) => {
       const row = rowByIndex.get(hit.index);
       const result = simulationFor(hit.index);
       const tr = document.createElement('tr');
@@ -2214,6 +2249,17 @@
 
   sourceFilterInput.addEventListener('input', () => {
     sourceFilter = sourceFilterInput.value;
+    sourceRowLimit = SOURCE_ROW_PAGE_SIZE;
+    renderSourceTable();
+  });
+
+  sourceShowMore.addEventListener('click', () => {
+    sourceRowLimit += SOURCE_ROW_PAGE_SIZE;
+    renderSourceTable();
+  });
+
+  sourceShowAll.addEventListener('click', () => {
+    sourceRowLimit = Infinity;
     renderSourceTable();
   });
 
@@ -2247,6 +2293,7 @@
     } else {
       sourceSort = null;
     }
+    sourceRowLimit = SOURCE_ROW_PAGE_SIZE;
     renderSourceTable();
     const restored = sourceHead.querySelector(
       `button[data-source-sort="${path.replace(/["\\]/g, '\\$&')}"]`

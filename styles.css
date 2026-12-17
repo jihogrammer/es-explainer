@@ -1882,6 +1882,21 @@ td:nth-child(3) {
   display: none;
 }
 
+.source-more {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+
+.source-more[hidden] {
+  display: none;
+}
+
 @media (min-width: 900px) {
   .source-panel {
     grid-column: 1 / -1;

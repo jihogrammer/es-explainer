@@ -7,6 +7,8 @@ const {
   buildSourceTable,
   sortSourceRows,
   filterSourceRows,
+  limitSourceRows,
+  SOURCE_ROW_PAGE_SIZE,
   sourceCellText,
 } = require('../lib/normalizeExplain');
 
@@ -148,5 +150,52 @@ describe('sourceCellText', () => {
       sourceCellText({ type: 'array', value: [{ a: 1 }] }),
       '[{"a":1}]'
     );
+  });
+});
+
+describe('limitSourceRows', () => {
+  const rows = Array.from({ length: 250 }, (_, i) => ({ id: `doc-${i + 1}` }));
+
+  it('caps rendering at one page by default size and reports the rest', () => {
+    assert.strictEqual(SOURCE_ROW_PAGE_SIZE, 100);
+    const windowed = limitSourceRows(rows, SOURCE_ROW_PAGE_SIZE);
+    assert.strictEqual(windowed.shown, 100);
+    assert.strictEqual(windowed.total, 250);
+    assert.strictEqual(windowed.hidden, 150);
+    assert.strictEqual(windowed.hasMore, true);
+    assert.strictEqual(windowed.nextLimit, 200);
+    assert.strictEqual(windowed.rows[0].id, 'doc-1');
+    assert.strictEqual(windowed.rows[99].id, 'doc-100');
+  });
+
+  it('reveals another page, then everything, without mutating input', () => {
+    assert.strictEqual(limitSourceRows(rows, 200).shown, 200);
+    const all = limitSourceRows(rows, Infinity);
+    assert.strictEqual(all.shown, 250);
+    assert.strictEqual(all.hasMore, false);
+    assert.strictEqual(all.nextLimit, null);
+    assert.strictEqual(rows.length, 250);
+  });
+
+  it('handles small, empty, and invalid limits', () => {
+    assert.strictEqual(limitSourceRows(rows.slice(0, 3), 100).shown, 3);
+    assert.deepStrictEqual(limitSourceRows([], 100).rows, []);
+    assert.strictEqual(limitSourceRows(rows, null).shown, 250);
+    assert.strictEqual(limitSourceRows(rows, 0).shown, 0);
+    assert.strictEqual(limitSourceRows(null, 100).total, 0);
+  });
+
+  it('windows after filter and sort, which still cover every row', () => {
+    const sources = Array.from({ length: 300 }, (_, i) => ({
+      title: i % 2 ? 'even topic' : 'odd topic',
+      views: i,
+    }));
+    const table = tableOf(sources);
+    const filtered = filterSourceRows(table.rows, table.columns, 'even topic');
+    assert.strictEqual(filtered.length, 150);
+    const sorted = sortSourceRows(filtered, table.columns, { path: 'views', direction: 'desc' });
+    const windowed = limitSourceRows(sorted, SOURCE_ROW_PAGE_SIZE);
+    assert.strictEqual(windowed.shown, 100);
+    assert.strictEqual(windowed.rows[0].id, 'doc-300', 'global max is first, not page-local');
   });
 });
