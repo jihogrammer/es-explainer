@@ -61,6 +61,11 @@
   const sourceShowAll = document.getElementById('source-show-all');
   const sourceDetailCaption = document.getElementById('source-detail-caption');
   const sourceDetailBody = document.getElementById('source-detail-body');
+  const metaStrip = document.getElementById('meta-strip');
+  const aggregationPanel = document.getElementById('aggregation-panel');
+  const aggregationCaption = document.getElementById('aggregation-caption');
+  const aggregationTablesEl = document.getElementById('aggregation-tables');
+  const sourcePanel = document.getElementById('source-panel');
 
   // Browsers accept far longer URLs, but messengers, mail clients and QR codes
   // do not. Past this length the link is refused and JSON handoff is offered.
@@ -120,6 +125,7 @@
   // changes and simulator re-ranking keep the current window, matching how
   // the Source Table treats selection and slider moves.
   let overviewRowLimit = ROW_PAGE_SIZE;
+  let expandedAggTables = new Set();
   let debounceId = 0;
   let suppressShareWrite = false;
 
@@ -1909,6 +1915,179 @@
     compareTable.appendChild(fragment);
   }
 
+// Response metadata strip: took / total / shards / timed_out used to be
+  // dropped, so a partial shard failure looked like "few results". Shard
+  // failures and timeouts render as warnings; inputs without response
+  // metadata (_explain, single hit, bare explain) hide the strip entirely.
+  function metaItems(meta, responseIndex) {
+    const items = [];
+    if (responseIndex !== null && responseIndex !== undefined) {
+      items.push({ label: `response ${responseIndex + 1}`, value: '', badge: true });
+    }
+    if (meta.took !== null) items.push({ label: 'took', value: `${meta.took.toLocaleString()} ms` });
+    if (meta.totalHits) {
+      const relation = meta.totalHits.relation === 'gte' ? '≥ ' : '';
+      items.push({
+        label: 'total hits',
+        value: `${relation}${meta.totalHits.value.toLocaleString()}`
+          + (meta.returnedHits !== null ? ` (${meta.returnedHits} returned)` : ''),
+      });
+    }
+    if (meta.maxScore !== null) items.push({ label: 'max_score', value: numberLabel(meta.maxScore) });
+    if (meta.shards) {
+      const s = meta.shards;
+      const parts = [`${s.successful}/${s.total} successful`];
+      if (s.skipped) parts.push(`${s.skipped} skipped`);
+      if (s.failed) parts.push(`${s.failed} failed`);
+      items.push({
+        label: 'shards', value: parts.join(', '), warn: s.failed > 0,
+      });
+    }
+    if (meta.timedOut) items.push({ label: 'timed_out', value: 'true', warn: true });
+    return items;
+  }
+
+  function renderMetaStrip() {
+    const entries = [];
+    if (currentPayload && currentPayload.meta) {
+      entries.push({ meta: currentPayload.meta, responseIndex: null });
+    }
+    if (currentPayload && Array.isArray(currentPayload.responseMetas)) {
+      currentPayload.responseMetas.forEach((entry) => entries.push(entry));
+    }
+    metaStrip.innerHTML = '';
+    metaStrip.hidden = entries.length === 0;
+    entries.forEach((entry) => {
+      metaItems(entry.meta, entry.responseIndex).forEach((item) => {
+        const span = document.createElement('span');
+        span.className = 'meta-strip__item'
+          + (item.warn ? ' is-warn' : '') + (item.badge ? ' is-badge' : '');
+        if (item.badge) {
+          span.textContent = item.label;
+        } else {
+          const label = document.createElement('span');
+          label.className = 'meta-strip__label';
+          label.textContent = item.label;
+          span.appendChild(label);
+          span.appendChild(document.createTextNode(` ${item.value}`));
+        }
+        metaStrip.appendChild(span);
+      });
+    });
+  }
+
+  function aggCellText(value) {
+    if (value === null || value === undefined) return '—';
+    if (typeof value === 'number') return numberLabel(value);
+    if (typeof value === 'boolean') return value ? 'true' : 'false';
+    return String(value);
+  }
+
+  // Aggregation tables sit after the Source Table when hits exist (documents
+  // stay the core view) and move in front of it for size:0 responses, where
+  // aggregations are the whole answer and an empty Source Table would lead.
+  function renderAggregations() {
+    const tables = currentPayload && Array.isArray(currentPayload.aggregationTables)
+      ? currentPayload.aggregationTables : [];
+    aggregationPanel.hidden = tables.length === 0;
+    aggregationTablesEl.innerHTML = '';
+    if (!tables.length) return;
+    if (currentPayload.hits.length === 0) sourcePanel.before(aggregationPanel);
+    else sourcePanel.after(aggregationPanel);
+    const bucketRows = tables.reduce((sum, table) => sum + table.rows.length, 0);
+    aggregationCaption.textContent = `${tables.length} aggregation table${tables.length === 1 ? '' : 's'}`
+      + ` · ${bucketRows} row${bucketRows === 1 ? '' : 's'}`
+      + (currentPayload.kind === 'msearch-response' ? ' · tagged by _msearch response' : '');
+
+    tables.forEach((table, tableIndex) => {
+      const block = document.createElement('div');
+      block.className = 'aggregation-block';
+      const heading = document.createElement('h3');
+      heading.className = 'aggregation-heading';
+      const title = document.createElement('span');
+      title.textContent = table.kind === 'metrics' ? 'Metrics' : table.path;
+      heading.appendChild(title);
+      if (table.responseIndex !== null && table.responseIndex !== undefined) {
+        const badge = document.createElement('span');
+        badge.className = 'aggregation-badge';
+        badge.textContent = `response ${table.responseIndex + 1}`;
+        heading.appendChild(badge);
+      }
+      const count = document.createElement('span');
+      count.className = 'aggregation-count';
+      count.textContent = `${table.rows.length} row${table.rows.length === 1 ? '' : 's'}`;
+      heading.appendChild(count);
+      block.appendChild(heading);
+      if (table.notes.length) {
+        const note = document.createElement('p');
+        note.className = 'aggregation-note';
+        note.textContent = table.notes.join(' · ');
+        block.appendChild(note);
+      }
+
+      const wrap = document.createElement('div');
+      wrap.className = 'table-wrap aggregation-wrap';
+      const el = document.createElement('table');
+      el.className = 'aggregation-table';
+      const thead = document.createElement('thead');
+      const headRow = document.createElement('tr');
+      table.columns.forEach((col) => {
+        const th = document.createElement('th');
+        th.scope = 'col';
+        th.textContent = col;
+        if (table.rows.some((row) => typeof row[col] === 'number')) th.className = 'is-numeric';
+        headRow.appendChild(th);
+      });
+      thead.appendChild(headRow);
+      el.appendChild(thead);
+
+      const expanded = expandedAggTables.has(tableIndex);
+      const windowed = limitRows(table.rows, expanded ? null : ROW_PAGE_SIZE);
+      const tbody = document.createElement('tbody');
+      windowed.rows.forEach((row) => {
+        const tr = document.createElement('tr');
+        table.columns.forEach((col) => {
+          const td = document.createElement('td');
+          const value = row[col];
+          td.textContent = aggCellText(value);
+          if (typeof value === 'number') td.classList.add('is-numeric');
+          if (value === null || value === undefined) td.classList.add('is-absent');
+          if (col === 'doc_count' && typeof value === 'number' && table.maxDocCount > 0) {
+            td.classList.add('aggregation-doc-count');
+            const bar = document.createElement('span');
+            bar.className = 'aggregation-bar';
+            bar.style.width = `${Math.max(2, Math.round((value / table.maxDocCount) * 100))}%`;
+            td.appendChild(bar);
+          }
+          tr.appendChild(td);
+        });
+        tbody.appendChild(tr);
+      });
+      el.appendChild(tbody);
+      wrap.appendChild(el);
+      block.appendChild(wrap);
+
+      if (windowed.hasMore) {
+        const more = document.createElement('div');
+        more.className = 'aggregation-more';
+        const text = document.createElement('span');
+        text.textContent = `Showing ${windowed.shown} of ${windowed.total} rows; ${windowed.hidden} more not rendered yet.`;
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'secondary';
+        button.textContent = `Show all ${windowed.total} rows`;
+        button.addEventListener('click', () => {
+          expandedAggTables.add(tableIndex);
+          renderAggregations();
+        });
+        more.appendChild(text);
+        more.appendChild(button);
+        block.appendChild(more);
+      }
+      aggregationTablesEl.appendChild(block);
+    });
+  }
+
   function selectHit(index) {
     if (!currentPayload || !currentPayload.hits[index]) return;
     if (index !== selectedHitIndex) resetIcicle();
@@ -1940,6 +2119,9 @@
     simulatorReset.disabled = true;
     setupSourceView();
     overviewRowLimit = ROW_PAGE_SIZE;
+    expandedAggTables = new Set();
+    renderMetaStrip();
+    renderAggregations();
     renderSourceTable();
     renderSourceDetail();
     renderHeatmap();
@@ -2093,15 +2275,20 @@
               : 'Parsed bare explain object';
       const explainedCount = payload.hits.filter((hit) => hit.hasExplanation).length;
       const failedCount = Array.isArray(payload.failedResponses) ? payload.failedResponses.length : 0;
-      if (payload.hits.length > 0 && explainedCount === 0) {
+      const aggCount = Array.isArray(payload.aggregationTables)
+        ? payload.aggregationTables.length : 0;
+      if (payload.hits.length > 0 && explainedCount === 0 && aggCount === 0) {
         setNoExplainGuidance(payload.hits.length);
       } else {
         const noteText = parseNoteText(parsed.notes);
         const failedText = failedCount
           ? `${failedCount} of ${payload.responseCount} _msearch responses failed and ${failedCount === 1 ? 'was' : 'were'} skipped.`
           : '';
+        const aggText = aggCount
+          ? ` ${aggCount} aggregation table${aggCount === 1 ? '' : 's'} rendered.`
+          : '';
         const summaryText = `Rendered ${payload.hits.length} hit${payload.hits.length === 1 ? '' : 's'} with ${explainedCount} explanation${explainedCount === 1 ? '' : 's'}.`
-          + (failedText ? ` ${failedText}` : '');
+          + aggText + (failedText ? ` ${failedText}` : '');
         setMessage(
           noteText ? `${summaryText} (${noteText})` : summaryText,
           failedCount ? 'warn' : 'ok'
@@ -2109,6 +2296,9 @@
       }
       setupSourceView();
       overviewRowLimit = ROW_PAGE_SIZE;
+      expandedAggTables = new Set();
+      renderMetaStrip();
+      renderAggregations();
       setupSimulator(payload);
       renderSelectedHit();
       compareAIndex = -1;

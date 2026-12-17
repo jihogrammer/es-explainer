@@ -419,6 +419,40 @@
       },
     },
     {
+      id: 'aggregations-size-zero',
+      label: 'aggregations · size:0 bucket tables',
+      group: advanced,
+      description:
+        'An aggregation-only response (size: 0): no hits, so the bucket tables lead the page. Nested terms get their own table with ancestor keys, metric aggregations become columns, and the metadata strip shows took, total hits, and a failed shard.',
+      payload: {
+        took: 12,
+        timed_out: false,
+        _shards: { total: 3, successful: 2, skipped: 0, failed: 1 },
+        hits: { total: { value: 128, relation: 'eq' }, max_score: null, hits: [] },
+        aggregations: {
+          by_category: {
+            doc_count_error_upper_bound: 0,
+            sum_other_doc_count: 4,
+            buckets: [
+              {
+                key: 'search', doc_count: 80, avg_views: { value: 9320.5 },
+                by_team: { buckets: [
+                  { key: 'platform', doc_count: 52 },
+                  { key: 'relevance', doc_count: 28 },
+                ] },
+              },
+              {
+                key: 'observability', doc_count: 44, avg_views: { value: 1204 },
+                by_team: { buckets: [{ key: 'platform', doc_count: 44 }] },
+              },
+            ],
+          },
+          views_percentiles: { values: { '50.0': 312, '95.0': 18420 } },
+          total_views: { value: 812340 },
+        },
+      },
+    },
+    {
       id: 'explain-endpoint-unmatched',
       label: '_explain · one document, not matched',
       group: advanced,

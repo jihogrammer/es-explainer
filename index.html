@@ -53,6 +53,8 @@
         <div id="error-message" class="message" role="status" aria-live="polite"></div>
       </section>
 
+      <section class="meta-strip" id="meta-strip" aria-label="Response metadata" hidden></section>
+
       <article class="panel source-panel" id="source-panel">
         <div class="panel-heading">
           <div>
@@ -86,6 +88,16 @@
           <button id="source-show-all" type="button" class="secondary">Show all rows</button>
         </div>
         <p class="source-note" id="source-note"></p>
+      </article>
+
+      <article class="panel aggregation-panel" id="aggregation-panel" hidden>
+        <div class="panel-heading">
+          <div>
+            <h2>Aggregations</h2>
+            <p id="aggregation-caption">Bucket and metric aggregations from the response, one table per aggregation</p>
+          </div>
+        </div>
+        <div id="aggregation-tables"></div>
       </article>
 
       <article class="panel source-detail-panel" id="source-detail-panel">
