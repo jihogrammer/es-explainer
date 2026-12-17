@@ -2248,3 +2248,218 @@ td:nth-child(3) {
   color: var(--muted);
   font-size: 0.82rem;
 }
+
+/* Column distribution inspector: opened from the small button beside a
+   column's sort header. Bars stack top-segment rows (dark accent) against
+   the rest (light tint); counts print beside every bar. */
+.source-column-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.source-column-head .source-sort {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.source-inspect {
+  flex: 0 0 auto;
+  min-height: 26px;
+  padding: 0 6px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 0.8rem;
+  line-height: 1;
+}
+
+.source-inspect:hover {
+  background: var(--surface-muted);
+  color: var(--accent-strong);
+}
+
+.source-inspect[aria-pressed="true"] {
+  background: #e6f5f2;
+  border-color: var(--accent);
+  color: var(--accent-strong);
+}
+
+.source-inspect:focus-visible {
+  outline: 3px solid rgba(15, 118, 110, 0.35);
+  outline-offset: 2px;
+}
+
+.source-distribution {
+  padding: 12px 16px 16px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface-muted);
+}
+
+.source-distribution[hidden] {
+  display: none;
+}
+
+.distribution-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.distribution-heading h3 {
+  margin: 0;
+  font-size: 1rem;
+  overflow-wrap: anywhere;
+}
+
+.distribution-kind {
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 1px 8px;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 650;
+}
+
+.distribution-close {
+  margin-left: auto;
+  min-height: 32px;
+  padding: 0 10px;
+  font-size: 0.85rem;
+}
+
+.distribution-basis,
+.distribution-summary,
+.distribution-legend,
+.distribution-empty {
+  margin: 8px 0 0;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.distribution-summary {
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.distribution-section {
+  margin: 14px 0 6px;
+  font-size: 0.9rem;
+}
+
+.distribution-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.88rem;
+}
+
+.distribution-table th,
+.distribution-table td {
+  padding: 5px 8px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: middle;
+}
+
+.distribution-table thead th {
+  color: var(--muted);
+  font-size: 0.76rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.distribution-table tr.is-muted {
+  color: var(--muted);
+}
+
+.distribution-label {
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 650;
+}
+
+.distribution-bar-cell {
+  width: 34%;
+  min-width: 90px;
+}
+
+.distribution-bar {
+  display: block;
+  height: 12px;
+  min-width: 0;
+  border-radius: 3px;
+  background: #bfe3dd;
+  overflow: hidden;
+}
+
+.distribution-bar__top {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+}
+
+.distribution-count {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.distribution-histogram {
+  display: grid;
+  gap: 4px;
+  font-size: 0.88rem;
+}
+
+.distribution-bin {
+  display: grid;
+  grid-template-columns: minmax(150px, 220px) 1fr auto;
+  align-items: center;
+  gap: 10px;
+}
+
+.distribution-bin__range {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.distribution-compare {
+  margin-top: 12px;
+}
+
+@media (max-width: 680px) {
+  .source-inspect {
+    min-height: 36px;
+    padding: 0 9px;
+  }
+
+  .source-distribution {
+    padding: 10px 12px 14px;
+  }
+
+  .distribution-label {
+    max-width: 120px;
+  }
+
+  .distribution-bar-cell {
+    min-width: 56px;
+  }
+
+  .distribution-table th,
+  .distribution-table td {
+    padding: 5px 4px;
+  }
+
+  .distribution-bin {
+    grid-template-columns: minmax(104px, 140px) 1fr;
+  }
+
+  .distribution-bin .distribution-count {
+    grid-column: 2;
+  }
+}
